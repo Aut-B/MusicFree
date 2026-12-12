@@ -23,6 +23,7 @@ import * as SplashScreen from "expo-splash-screen";
 import {  Linking, Platform } from "react-native";
 import { PERMISSIONS, check, request } from "react-native-permissions";
 import RNTrackPlayer, { AppKilledPlaybackBehavior, Capability } from "react-native-track-player";
+import RNFS from "react-native-fs";
 import i18n from "@/core/i18n";
 import bootstrapAtom from "./bootstrap.atom";
 import { getDefaultStore } from "jotai";
@@ -36,6 +37,25 @@ downloader.injectDependencies(Config, PluginManager);
 lyricManager.injectDependencies(TrackPlayer, Config, PluginManager);
 MusicSheet.injectDependencies(Config);
 
+
+async function seedBuiltinPlugins() {
+    // 内置网易云插件：首次启动把 app 资产里的插件 JS 拷进插件目录，
+    // 之后 PluginManager.setup() 会像普通插件一样加载它（用户无需手动装插件）。
+    if (Platform.OS !== "android") {
+        return;
+    }
+    const dest = pathConst.pluginPath + "netease-plugin.js";
+    try {
+        if (await RNFS.exists(dest)) {
+            return;
+        }
+        await checkAndCreateDir(pathConst.pluginPath);
+        await RNFS.copyFileAssets("netease-plugin.js", dest);
+        trace("内置网易云插件已自装");
+    } catch (e) {
+        errorLog("内置插件自装失败", e);
+    }
+}
 
 async function bootstrapImpl() {
     await SplashScreen.preventAutoHideAsync()
@@ -78,6 +98,9 @@ async function bootstrapImpl() {
     await setupFolder();
     trace("文件夹初始化完成");
     logger.mark("文件夹初始化完成");
+
+    // 内置网易云插件自装（首次启动写入插件目录）
+    await seedBuiltinPlugins();
 
 
 

@@ -19,6 +19,9 @@ import { sessionLyric } from '@/core/sessionLyric';
 import { sleepTimer } from '@/core/sleepTimer';
 import { t } from '@/i18n';
 import { isLocalPlatform } from '@/utils/media';
+import { copyFileAssets, exists, mkdir } from '@dr.pogodin/react-native-fs';
+import { basePath } from '@/infra/paths';
+import { Platform } from 'react-native';
 
 import { assembleContainer } from '../container';
 
@@ -43,6 +46,25 @@ const PLAYBACK_ERROR_TOAST: Partial<Record<PlayerErrorCode, PlainKey>> = {
 };
 
 /** 启动首步：由 index.js 调；同步装配 + 异步启动，不 await 于渲染 */
+/** 内置网易云插件：首次启动把 app 资产里的插件 JS 拷进 plugins/，随后 pluginManager.setup 会像普通插件加载（车机不挂 VPN 也能用）。 */
+async function seedBuiltinPlugins(): Promise<void> {
+    if (Platform.OS !== 'android') {
+        return;
+    }
+    const dir = `${basePath}/plugins`;
+    const dest = `${dir}/netease-plugin.js`;
+    try {
+        if (!(await exists(dir))) {
+            await mkdir(dir);
+        }
+        if (!(await exists(dest))) {
+            await copyFileAssets('netease-plugin.js', dest);
+        }
+    } catch {
+        // 自装失败不阻断启动
+    }
+}
+
 export async function bootstrap(): Promise<void> {
     assembleContainer();
     // 紧跟装配：errorLog 此时才存在。更早的模块求值期异常本就不是 JS 处理器能接住的
@@ -79,6 +101,7 @@ export async function bootstrap(): Promise<void> {
     } catch {
         // 隔离意外异常，不拖垮后续启动步骤
     }
+    await seedBuiltinPlugins();
     try {
         await pluginManager.setup();
     } catch {

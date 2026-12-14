@@ -1,6 +1,8 @@
 name: build-v101 (RN0.88)
 
 on:
+  push:
+    branches: [v101-fork]
   workflow_dispatch:
 
 permissions:

@@ -9,7 +9,7 @@ import groovy.json.JsonSlurper
  * By default you don't need to apply any configuration, just uncomment the lines you need.
  */
 react {
-    // �?expo CLI 打包：expo 运行时依赖的 polyfill（ReadableStream、EXPO_PUBLIC_* 环境变量等）
+    // 用 expo CLI 打包：expo 运行时依赖的 polyfill（ReadableStream、EXPO_PUBLIC_* 环境变量等）
     // 只在 expo CLI 里注入，react-native CLI 打出的包会缺
     cliFile = new File(["node", "--print", "require.resolve('@expo/cli', { paths: [require.resolve('expo/package.json')] })"].execute(null, rootDir).text.trim())
     bundleCommand = "export:embed"
@@ -61,7 +61,7 @@ react {
 }
 
 /**
- * release 是否�?R8 裁剪：同时控制字节码裁剪混淆与资源裁剪，两者必须同开同关
+ * release 是否走 R8 裁剪：同时控制字节码裁剪混淆与资源裁剪，两者必须同开同关
  */
 def enableReleaseShrinking = true
 
@@ -129,7 +129,8 @@ android {
             }
         }
     }
-    // native 库压缩打包、安装时解压（原 manifest �?extractNativeLibs="true"；AGP 9 禁止�?manifest 显式声明�?    packaging {
+    // native 库压缩打包、安装时解压（原 manifest 的 extractNativeLibs="true"；AGP 9 禁止在 manifest 显式声明）
+    packaging {
         jniLibs {
             useLegacyPackaging true
         }
@@ -144,7 +145,8 @@ android {
         abi {
             reset()
             enable true
-            // 仅多 ABI 构建时生�?universal APK，单 ABI 构建避免产出两份相同�?            universalApk enabledAbis.size() > 1
+            // 仅多 ABI 构建时生成 universal APK，单 ABI 构建避免产出两份相同包
+            universalApk enabledAbis.size() > 1
             include(*enabledAbis)
         }
     }
@@ -171,14 +173,15 @@ dependencies {
     // 音频 tag 读写引擎（TagLib + JNI + AudioTagStore，RN-free 库模块）
     implementation project(':audiotags')
 
-    // Media3 (ExoPlayer + MediaSession)�?    def media3Version = "1.10.1"
+    // Media3 (ExoPlayer + MediaSession)。
+    def media3Version = "1.10.1"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
     implementation("androidx.media3:media3-exoplayer-dash:$media3Version")
     implementation("androidx.media3:media3-session:$media3Version")
     implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
 
-    // 纯逻辑�?JVM 单测（小部件取色 / 布局取舍等），不�?APK
+    // 纯逻辑的 JVM 单测（小部件取色 / 布局取舍等），不进 APK
     testImplementation("junit:junit:4.13.2")
 
     if (hermesEnabled.toBoolean()) {

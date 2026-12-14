@@ -36,7 +36,7 @@ jobs:
           yes | "$SDKMAN" --licenses >/dev/null 2>&1 || true
           echo "=== available 3x / ndk 27 ==="
           "$SDKMAN" --list 2>/dev/null | grep -E 'platforms;android-3[0-9]|build-tools;3[0-9]\.|ndk;27' | tail -40 || true
-          for p in "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"; do
+          for p in "platform-tools" "platforms;android-37.0" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"; do
             if ! "$SDKMAN" "$p" >/dev/null 2>&1; then
               echo "retry $p with --channel=3"
               "$SDKMAN" --channel=3 "$p" || echo "MISSING $p"

@@ -1,0 +1,87 @@
+name: build-v101 (RN0.88)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK components
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006" 2>&1 | tail -20
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" || true
+          ls "$ANDROID_HOME/ndk" || true
+
+      - name: Use official gradle distribution
+        run: |
+          sed -i 's#mirrors.cloud.tencent.com/gradle/gradle-9.4.1-all.zip#services.gradle.org/distributions/gradle-9.4.1-bin.zip#' android/gradle/wrapper/gradle-wrapper.properties || true
+          grep distributionUrl android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Install deps
+        run: |
+          npm ci --no-audit --prefer-offline || npm install --no-audit
+
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MUSICFREE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+            echo "using keystore from secret"
+          else
+            echo "secret missing, generating ephemeral"
+            keytool -genkeypair -v -keystore android/app/release.keystore \
+              -alias musicfree -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android \
+              -dname "CN=MusicFree, OU=Dev, O=Dev, L=, C=CN"
+          fi
+          printf 'RELEASE_STORE_FILE=release.keystore\nRELEASE_STORE_PASSWORD=android\nRELEASE_KEY_ALIAS=musicfree\nRELEASE_KEY_PASSWORD=android\n' > android/keystore.properties
+
+      - name: Build Release APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Sign APK if unsigned
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | head -1)
+          ZIPALIGN=$(ls "$ANDROID_HOME"/build-tools/*/zipalign | head -1)
+          for APK in $(find android/app/build/outputs/apk -name "*.apk"); do
+            if "$APKSIGNER" verify "$APK" >/dev/null 2>&1; then echo "signed: $APK"; else
+              "$ZIPALIGN" -f 4 "$APK" "$APK.a"; mv "$APK.a" "$APK"
+              "$APKSIGNER" sign --ks android/app/release.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias musicfree "$APK"
+            fi
+          done
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: mf-v101-apk
+          path: android/app/build/outputs/apk/**/*.apk
+          retention-days: 30

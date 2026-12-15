@@ -28,6 +28,8 @@ import {
     type RestoreSource,
 } from './hooks/useParseBackupSource';
 import { useRestoreBackup } from './hooks/useRestoreBackup';
+import { pickTextFile } from '@/infra/documentPicker';
+import { importKumoneBackup } from '@/core/playlist/importKumoneBackup';
 import {
     backupCancellableAtom,
     backupOpAtom,
@@ -116,7 +118,41 @@ export default function BackupRestoreScreen() {
         }
     };
 
-    const pickSource = () => {
+    /** 从 kumone 备份（KumoneBackup.json）导入歌单：独立入口，不走 MusicFree 备份格式 */
+  const importKumone = async () => {
+    const picked = await pickTextFile({
+      types: ['application/json'],
+      maxBytes: 30 * 1024 * 1024,
+    });
+    if (!picked) {
+      return;
+    }
+    if (!picked.name.toLowerCase().endsWith('.json')) {
+      showToast('请选择 kumone 导出的 KumoneBackup.json', { type: 'error' });
+      return;
+    }
+    try {
+      let lastShown = 0;
+      const result = await importKumoneBackup(picked.text, (done, total, title) => {
+        if (done - lastShown >= 400 || done === total) {
+          lastShown = done;
+          showToast(`导入中：${title} ${done}/${total}`, { type: 'info' });
+        }
+      });
+      const skipParts = Object.entries(result.skipped.reasons)
+        .map(([reason, n]) => `${reason}:${n}`)
+        .join('，');
+      showToast(
+        `导入完成：歌单 ${result.createdPlaylists} 个 / 歌 ${result.added} 首` +
+          (result.skipped.total > 0 ? ` / 跳过 ${result.skipped.total}（${skipParts}）` : ''),
+        { type: 'success' },
+      );
+    } catch (e: any) {
+      showToast(`导入失败：${e?.message ?? e}`, { type: 'error' });
+    }
+  };
+
+const pickSource = () => {
         showActionSheetPanel({
             title: t('backupRestore.restore.source'),
             items: RESTORE_SOURCES.map(({ source, labelKey }) => ({
@@ -239,7 +275,21 @@ export default function BackupRestoreScreen() {
                             )}
                         />
                     </Section>
-                </ScrollView>
+                <Section title="从 kumone 备份导入">
+          <ListItem
+            title={<Text>导入 kumone 歌单</Text>}
+            subtitle={
+              <Text size="sm" color="textSecondary">
+                选择 kumone 导出的 KumoneBackup.json，映射成 MusicFree 歌单（分批，可看进度）
+              </Text>
+            }
+            onPress={() => {
+              importKumone().catch(() => {});
+            }}
+            accessibilityLabel="导入 kumone 歌单"
+          />
+        </Section>
+      </ScrollView>
             </PaperPane>
         </Screen>
     );

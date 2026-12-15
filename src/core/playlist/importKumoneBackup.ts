@@ -22,11 +22,13 @@ export interface KumoneImportResult {
 
 type AnyRec = Record<string, any>;
 
+const NETEASE_PLATFORM = '网易云音乐'; // 内置网易云插件声明的 platform（网易系统一走它=pyncmd）
+
 const PLATFORM_MAP: Record<string, string> = {
-    网易音乐: 'wy',
-    网易云音乐: 'wy',
-    网易云电台: 'wy',
-    元力wy: 'wy',
+    网易音乐: NETEASE_PLATFORM,
+    网易云音乐: NETEASE_PLATFORM,
+    网易云电台: NETEASE_PLATFORM,
+    元力wy: NETEASE_PLATFORM,
     元力KW: 'kw',
     元力QQ: 'qq',
     'b站-ios': 'bilibili',

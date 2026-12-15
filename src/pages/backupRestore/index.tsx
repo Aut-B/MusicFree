@@ -142,14 +142,14 @@ export default function BackupRestoreScreen() {
       const skipParts = Object.entries(result.skipped.reasons)
         .map(([reason, n]) => `${reason}:${n}`)
         .join('，');
-      const unmatched = Object.entries(result.unmatchedPlatforms)
-        .map(([p, n]) => `${p}:${n}`)
+      const missing = result.missingPlugins
+        .map(m => `${m.platform}:${m.count}${m.srcUrl ? `(${m.srcUrl})` : ''}`)
         .join('，');
       showToast(
         `导入完成：歌单 新建${result.createdPlaylists}/复用${result.reusedPlaylists}，歌 +${result.added}` +
           `（重复${result.duplicates}，无效${result.invalid}）` +
           (result.skipped.total > 0 ? `；跳过${result.skipped.total}（${skipParts}）` : '') +
-          (unmatched ? `；未匹配插件：${unmatched}` : ''),
+          (missing ? `；缺插件未导入：${missing}` : ''),
         { type: 'success' },
       );
     } catch (e: any) {

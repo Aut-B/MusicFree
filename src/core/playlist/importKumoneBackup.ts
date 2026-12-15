@@ -1,16 +1,20 @@
 /**
  * 从 kumone 备份（KumoneBackup.json）导入歌单。
- * 关键：MusicFree 靠 MusicItem.platform **精确等于**已装插件声明的 platform 才路由；
- * kumone 的平台名和我们插件名不一致，所以这里**先枚举已装插件的真实 platform**，
- * 再按别名组把 kumone 的 platform/kind 映射到那个真实字符串。映射不到就保留原名并计入报告。
- *
- * kumone 结构：{ plugins:[{srcUrl}], musicSheets:[{ title, musicList:[...] }] }
- * 歌曲两种：kind="netease"（无 platform，仅网易 id/name/picUrl/durationMS/artistId/albumId）
- *          kind="plugin"（带 platform，按平台取 id）
+ * MusicFree 靠 MusicItem.platform **精确等于**已装插件声明的 platform 才路由，
+ * 所以先枚举已装插件真实 platform，按别名组把 kumone 的 platform/kind 映射过去。
+ * 映射不到（插件没装）→ 用备份顶层 plugins[].srcUrl 给出"缺插件"提示，不静默丢。
  */
 import type { MusicItem } from '@/types/music';
 import { playlist } from '@/core/playlist';
 import { pluginManager } from '@/core/plugin';
+
+export interface KumoneMissingPlugin {
+    /** 报告里展示的平台名（kumone 原值/kind） */
+    platform: string;
+    count: number;
+    /** 备份 plugins[].srcUrl 里对应的插件地址（可能没有） */
+    srcUrl?: string;
+}
 
 export interface KumoneImportSkipped {
     reasons: Record<string, number>;
@@ -24,16 +28,15 @@ export interface KumoneImportResult {
     added: number;
     duplicates: number;
     invalid: number;
+    /** 三段报告之一：因插件缺失未导入 */
+    missingPlugins: KumoneMissingPlugin[];
     skipped: KumoneImportSkipped;
-    /** 未匹配到已装插件的平台名 → 条数（提示用户装该 srcUrl 插件） */
-    unmatchedPlatforms: Record<string, number>;
 }
 
 type AnyRec = Record<string, any>;
 
-const BUILTIN_NETEASE = '网易云音乐'; // 内置网易云(pyncmd)插件声明的 platform
+const BUILTIN_NETEASE = '网易云音乐';
 
-/** 别名组：kumone 名/kind/常见别名 → 归一化族 */
 const FAMILY_ALIASES: Record<string, string[]> = {
     netease: ['netease', '网易音乐', '网易云音乐', '网易云电台', '元力wy', 'wy'],
     bilibili: ['b站-ios', 'bilibili', 'b站', 'bili', '哔哩哔哩'],
@@ -42,7 +45,7 @@ const FAMILY_ALIASES: Record<string, string[]> = {
     kg: ['元力kg', 'kg', '酷狗'],
     douyin: ['douyin', 'dy', '抖音'],
     tiktok: ['tiktok', 'tt'],
-    xiaowo: ['小蜗音乐', 'xiaowo'],
+    xiaowo: ['小蜗音乐', 'xiaowo', '小蜗'],
     local: ['本地', 'local'],
 };
 
@@ -63,10 +66,37 @@ function familyOf(key: string | undefined): string | undefined {
     return undefined;
 }
 
-/** 归一化的"平台 → kumone 原始键"记录，用于报告未匹配 */
+/** 从备份顶层 plugins[].srcUrl 推断平台族 → 插件地址（用于"缺插件"提示） */
+function buildPluginHints(plugins: AnyRec[] | undefined): Record<string, string> {
+    const hints: Record<string, string> = {};
+    for (const p of plugins ?? []) {
+        const raw = (p?.srcUrl ?? '').toString();
+        if (!raw) {
+            continue;
+        }
+        const u = raw.toLowerCase();
+        let fam: string | undefined;
+        if (u.includes('xiaowo')) {
+            fam = 'xiaowo';
+        } else if (u.includes('/kw') || u.includes('kw.')) {
+            fam = 'kw';
+        } else if (u.includes('/kg') || u.includes('/kg') || u.includes('music/kg')) {
+            fam = 'kg';
+        } else if (u.includes('/qq') || u.includes('music/qq')) {
+            fam = 'qq';
+        } else if (u.includes('wy.js') || u.includes('/wy')) {
+            fam = 'netease';
+        } else if (u.includes('bilibili')) {
+            fam = 'bilibili';
+        }
+        if (fam && !hints[fam]) {
+            hints[fam] = raw;
+        }
+    }
+    return hints;
+}
+
 interface Resolver {
-    installed: string[];
-    /** 已装 platform 归一化 → 原始字符串 */
     installedByNorm: Map<string, string>;
     familyToInstalled: Map<string, string>;
 }
@@ -77,7 +107,6 @@ function buildResolver(): Resolver {
     installed.forEach(p => installedByNorm.set(norm(p), p));
     const familyToInstalled = new Map<string, string>();
     for (const [family, aliases] of Object.entries(FAMILY_ALIASES)) {
-        // 优先内置网易云
         if (family === 'netease' && installedByNorm.has(norm(BUILTIN_NETEASE))) {
             familyToInstalled.set(family, installedByNorm.get(norm(BUILTIN_NETEASE))!);
             continue;
@@ -89,13 +118,14 @@ function buildResolver(): Resolver {
             familyToInstalled.set(family, hit);
         }
     }
-    return { installed, installedByNorm, familyToInstalled };
+    return { installedByNorm, familyToInstalled };
 }
 
 interface Resolved {
     platform?: string;
     family?: string;
     originalKey?: string;
+    installed: boolean;
 }
 
 function resolvePlatform(song: AnyRec, r: Resolver): Resolved {
@@ -103,27 +133,24 @@ function resolvePlatform(song: AnyRec, r: Resolver): Resolved {
     const kind = typeof song.kind === 'string' ? song.kind : undefined;
     const key = rawPlatform ?? (kind === 'netease' ? 'netease' : undefined);
     if (!key) {
-        return {};
+        return { installed: false };
     }
     const family = familyOf(key);
-    // 1) 已装插件里有 platform 精确/归一化等于原名的，直接用原名
     const exact = r.installedByNorm.get(norm(key));
     if (exact) {
-        return { platform: exact, family: family ?? familyOf(exact), originalKey: key };
+        return { platform: exact, family: family ?? familyOf(exact), originalKey: key, installed: true };
     }
-    // 2) 按族映射到已装插件真实 platform
     if (family) {
         const installed = r.familyToInstalled.get(family);
         if (installed) {
-            return { platform: installed, family, originalKey: key };
+            return { platform: installed, family, originalKey: key, installed: true };
         }
         if (family === 'netease') {
-            // 内置网易云理论上必在；兜底用它
-            return { platform: BUILTIN_NETEASE, family, originalKey: key };
+            return { platform: BUILTIN_NETEASE, family, originalKey: key, installed: true };
         }
     }
-    // 3) 映射不到：保留原名（便于报告）
-    return { platform: key, family, originalKey: key };
+    // 映射不到：保留原名，标记未安装
+    return { platform: key, family, originalKey: key, installed: false };
 }
 
 function songId(song: AnyRec, family: string | undefined): string | undefined {
@@ -164,11 +191,21 @@ function toSeconds(song: AnyRec): number {
     return 0;
 }
 
-export function mapKumoneSong(song: AnyRec, r: Resolver): { item?: MusicItem; reason?: string; unmatched?: string } {
+interface Mapped {
+    item?: MusicItem;
+    reason?: string;
+    missing?: { platform: string; family?: string };
+}
+
+function mapKumoneSong(song: AnyRec, r: Resolver): Mapped {
     const resolved = resolvePlatform(song, r);
-    const { platform, family, originalKey } = resolved;
+    const { platform, family, originalKey, installed } = resolved;
     if (!platform) {
         return { reason: 'unknown-platform' };
+    }
+    // 本地：不做跨机导入
+    if (family === 'local') {
+        return { reason: 'local' };
     }
     const id = songId(song, family);
     const title = (song.name ?? song.title ?? '').toString().trim();
@@ -177,6 +214,12 @@ export function mapKumoneSong(song: AnyRec, r: Resolver): { item?: MusicItem; re
     }
     if (!title) {
         return { reason: 'missing-title' };
+    }
+    if (!installed) {
+        return {
+            reason: 'plugin-missing',
+            missing: { platform: originalKey ?? platform, family },
+        };
     }
     const item: MusicItem = {
         platform,
@@ -187,20 +230,7 @@ export function mapKumoneSong(song: AnyRec, r: Resolver): { item?: MusicItem; re
         artwork: (song.picUrl ?? song.artwork ?? '').toString(),
         duration: toSeconds(song),
     };
-    const unmatched = family && !resolveMatchedInstalled(resolved) ? originalKey : undefined;
-    return { item, unmatched };
-}
-
-function resolveMatchedInstalled(resolved: Resolved): boolean {
-    if (!resolved.platform) {
-        return false;
-    }
-    if (resolved.family === 'netease' && resolved.platform === BUILTIN_NETEASE) {
-        // 内置算已匹配（兜底）
-        return true;
-    }
-    return norm(resolved.platform) === norm(resolved.originalKey ?? '') ||
-        (resolved.family !== undefined && resolved.platform !== resolved.originalKey);
+    return { item };
 }
 
 function chunk<T>(arr: T[], size: number): T[][] {
@@ -227,6 +257,9 @@ export async function importKumoneBackup(
     }
 
     const resolver = buildResolver();
+    const pluginHints = buildPluginHints(obj.plugins);
+    const missingMap = new Map<string, KumoneMissingPlugin>();
+
     const result: KumoneImportResult = {
         createdPlaylists: 0,
         reusedPlaylists: 0,
@@ -234,8 +267,8 @@ export async function importKumoneBackup(
         added: 0,
         duplicates: 0,
         invalid: 0,
+        missingPlugins: [],
         skipped: { reasons: {}, total: 0 },
-        unmatchedPlatforms: {},
     };
 
     const existing = playlist.getLocalPlaylists();
@@ -260,21 +293,25 @@ export async function importKumoneBackup(
         const items: MusicItem[] = [];
         for (const song of list) {
             result.totalSongs += 1;
-            const { item, reason, unmatched } = mapKumoneSong(song, resolver);
-            if (item) {
-                items.push(item);
-                if (unmatched) {
-                    result.unmatchedPlatforms[unmatched] =
-                        (result.unmatchedPlatforms[unmatched] ?? 0) + 1;
-                }
-            } else {
-                const key = reason ?? 'unknown';
-                result.skipped.reasons[key] = (result.skipped.reasons[key] ?? 0) + 1;
-                result.skipped.total += 1;
+            const mapped = mapKumoneSong(song, resolver);
+            if (mapped.item) {
+                items.push(mapped.item);
+                continue;
+            }
+            const key = mapped.reason ?? 'unknown';
+            result.skipped.reasons[key] = (result.skipped.reasons[key] ?? 0) + 1;
+            result.skipped.total += 1;
+            if (mapped.missing) {
+                const m = missingMap.get(mapped.missing.platform) ?? {
+                    platform: mapped.missing.platform,
+                    count: 0,
+                    srcUrl: mapped.missing.family ? pluginHints[mapped.missing.family] : undefined,
+                };
+                m.count += 1;
+                missingMap.set(mapped.missing.platform, m);
             }
         }
 
-        // 幂等：同名歌单已存在则复用，不重复建
         let playlistId = byTitle.get(title);
         if (playlistId) {
             result.reusedPlaylists += 1;
@@ -294,5 +331,6 @@ export async function importKumoneBackup(
         }
     }
 
+    result.missingPlugins = [...missingMap.values()].sort((a, b) => b.count - a.count);
     return result;
 }

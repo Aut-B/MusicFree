@@ -19,7 +19,8 @@ import { sessionLyric } from '@/core/sessionLyric';
 import { sleepTimer } from '@/core/sleepTimer';
 import { t } from '@/i18n';
 import { isLocalPlatform } from '@/utils/media';
-import { copyFileAssets, exists, mkdir } from '@dr.pogodin/react-native-fs';
+import { exists, mkdir, writeFile } from '@dr.pogodin/react-native-fs';
+import { NETEASE_PLUGIN_SOURCE } from '@/core/plugin/builtinNeteaseSource';
 import { basePath } from '@/infra/paths';
 import { Platform } from 'react-native';
 
@@ -58,7 +59,9 @@ async function seedBuiltinPlugins(): Promise<void> {
             await mkdir(dir);
         }
         if (!(await exists(dest))) {
-            await copyFileAssets('netease-plugin.js', dest);
+            // 用内联源码 writeFile 写入：不依赖 copyFileAssets（该 API 在部分 fs fork 上缺失/失败，
+            // 曾导致真机插件列表里没有网易云）。写入后 pluginManager.setup 的 reconcile 会编译注册它。
+            await writeFile(dest, NETEASE_PLUGIN_SOURCE, 'utf8');
         }
     } catch {
         // 自装失败不阻断启动

@@ -95,6 +95,13 @@ export async function bootstrap(): Promise<void> {
         if (messageKey) {
             showToast(t(messageKey), { type: 'error' });
         }
+        // 在线音源拿不到流：不静默跳过，明确告诉用户在换源/跳过（用户要求的「正在用/已切换/已跳过」提示）
+        if (error.code === 'sourceUnavailable' && !isLocalPlatform(error.item.platform)) {
+            showToast(
+                `「${error.item.platform}」音源拿不到流，已尝试其他音源/已跳过`,
+                { type: 'info' },
+            );
+        }
     });
     player.subscribePlaybackStarted(item => history.add(item));
 

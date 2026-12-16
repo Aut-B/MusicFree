@@ -245,7 +245,10 @@ function mapKumoneSong(song: AnyRec, r: Resolver): Mapped {
             missing: { platform: originalKey ?? platform, family },
         };
     }
+    // 关键：把 kumone 原歌曲字段原样带进 MusicItem（插件取源常需要 320hash/songmid/albummid/
+    // album_id/album_audio_id/albumId/artistId/bvid/aid/cid 等；只留 id 会让插件"找不到源"）。
     const item: MusicItem = {
+        ...(song as Record<string, unknown>),
         platform,
         id,
         title,

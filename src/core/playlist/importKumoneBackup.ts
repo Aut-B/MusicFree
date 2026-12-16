@@ -14,6 +14,26 @@ export interface KumoneMissingPlugin {
     count: number;
     /** 备份 plugins[].srcUrl 里对应的插件地址（可能没有） */
     srcUrl?: string;
+    /** 不挂 VPN 的可达性提示：国内直连 / gitee 镜像 / 需手动下载 js 本地导入 */
+    hint?: string;
+}
+
+/** 判断插件 srcUrl 在不挂 VPN 的国内网络下能否直连，并给替代提示 */
+function domesticHint(srcUrl?: string): string {
+    if (!srcUrl) {
+        return '备份里没有该插件地址，需自行找国内源手动导入 js';
+    }
+    const u = srcUrl.toLowerCase();
+    if (u.includes('raw.githubusercontent.com') || u.includes('githubusercontent')) {
+        if (u.includes('/maotoumao/musicfreeplugins/')) {
+            return 'raw.githubusercontent 国内不可达；改用 gitee 镜像 gitee.com/maotoumao/MusicFreePlugins（同插件）';
+        }
+        return 'raw.githubusercontent 国内不可达；请在能上网的电脑下载该 js，拷到车机后「插件管理→导入本地文件」';
+    }
+    if (u.includes('gitee.com') || u.includes('cdn.teyonds.com') || u.includes('kstore.vip')) {
+        return '国内可达，可直接用该地址安装/导入';
+    }
+    return '国内可达性未知；装不了就手动下载 js 后本地导入';
 }
 
 export interface KumoneImportSkipped {
@@ -325,6 +345,9 @@ export async function importKumoneBackup(
                     count: 0,
                     srcUrl: mapped.missing.family ? pluginHints[mapped.missing.family] : undefined,
                 };
+                if (!m.hint) {
+                    m.hint = domesticHint(m.srcUrl);
+                }
                 m.count += 1;
                 missingMap.set(mapped.missing.platform, m);
             }

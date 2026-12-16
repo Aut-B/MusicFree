@@ -164,6 +164,17 @@ export default function BackupRestoreScreen() {
           message: mappingLines,
         });
       }
+      if (result.missingPlugins.length) {
+        await showAlertDialog({
+          title: '缺插件（车机不挂 VPN 提示）',
+          message: result.missingPlugins
+            .map(
+              m =>
+                `${m.platform}：${m.count} 首\n地址：${m.srcUrl ?? '备份里没有'}\n${m.hint ?? ''}`,
+            )
+            .join('\n\n'),
+        });
+      }
     } catch (e: any) {
       showToast(`导入失败：${e?.message ?? e}`, { type: 'error' });
     }

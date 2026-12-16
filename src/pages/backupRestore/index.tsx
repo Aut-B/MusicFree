@@ -30,6 +30,8 @@ import {
 import { useRestoreBackup } from './hooks/useRestoreBackup';
 import { pickTextFile } from '@/infra/documentPicker';
 import { importKumoneBackup } from '@/core/playlist/importKumoneBackup';
+import { backup } from '@/core/backup';
+import { showAlertDialog } from '@/widgets/overlays/AlertDialog';
 import {
     backupCancellableAtom,
     backupOpAtom,
@@ -152,8 +154,28 @@ export default function BackupRestoreScreen() {
           (missing ? `；缺插件未导入：${missing}` : ''),
         { type: 'success' },
       );
+      // 平台→插件 映射对照（可核对：每首歌最终路由到哪个插件、条数）
+      const mappingLines = result.mapping
+        .map(m => `${m.source} → ${m.target}：${m.count}${m.installed ? '' : '（未装）'}`)
+        .join('\n');
+      if (mappingLines) {
+        await showAlertDialog({
+          title: '平台→插件 映射对照',
+          message: mappingLines,
+        });
+      }
     } catch (e: any) {
       showToast(`导入失败：${e?.message ?? e}`, { type: 'error' });
+    }
+  };
+
+/** WebDAV 在线推送：直接把本地歌单/备份写到 WebDAV，不落本地文件 */
+  const syncPush = async () => {
+    try {
+      await backup.exportBackupToWebdav();
+      showToast('已推送到 WebDAV（在线，无需下载）', { type: 'success' });
+    } catch (e: any) {
+      showToast(`推送失败：${e?.message ?? e}`, { type: 'error' });
     }
   };
 
@@ -292,6 +314,32 @@ const pickSource = () => {
               importKumone().catch(() => {});
             }}
             accessibilityLabel="导入 kumone 歌单"
+          />
+        </Section>
+      <Section title="WebDAV 在线同步（不下载文件）">
+          <ListItem
+            title={<Text>推送本地到 WebDAV</Text>}
+            subtitle={
+              <Text size="sm" color="textSecondary">
+                把本地歌单/备份直接在线写回 WebDAV（新增的歌也一起推上去）
+              </Text>
+            }
+            onPress={() => {
+              syncPush().catch(() => {});
+            }}
+            accessibilityLabel="推送本地到 WebDAV"
+          />
+          <ListItem
+            title={<Text>从 WebDAV 拉取并合并</Text>}
+            subtitle={
+              <Text size="sm" color="textSecondary">
+                在线读取远端最新备份并合并到本地（车机拉新加的歌，按条目去重）
+              </Text>
+            }
+            onPress={() => {
+              restoreFrom('webdav').catch(() => {});
+            }}
+            accessibilityLabel="从 WebDAV 拉取并合并"
           />
         </Section>
       </ScrollView>

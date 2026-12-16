@@ -30,6 +30,8 @@ export interface KumoneImportResult {
     invalid: number;
     /** 三段报告之一：因插件缺失未导入 */
     missingPlugins: KumoneMissingPlugin[];
+    /** 平台→插件映射对照：source 原平台 → target 插件 platform → 条数 → 是否已装（全部 true，未装的在 missingPlugins） */
+    mapping: Array<{ source: string; target: string; count: number; installed: boolean }>;
     skipped: KumoneImportSkipped;
 }
 
@@ -195,6 +197,8 @@ interface Mapped {
     item?: MusicItem;
     reason?: string;
     missing?: { platform: string; family?: string };
+    sourceKey?: string;
+    target?: string;
 }
 
 function mapKumoneSong(song: AnyRec, r: Resolver): Mapped {
@@ -230,7 +234,7 @@ function mapKumoneSong(song: AnyRec, r: Resolver): Mapped {
         artwork: (song.picUrl ?? song.artwork ?? '').toString(),
         duration: toSeconds(song),
     };
-    return { item };
+    return { item, sourceKey: originalKey ?? platform, target: platform };
 }
 
 function chunk<T>(arr: T[], size: number): T[][] {
@@ -259,6 +263,10 @@ export async function importKumoneBackup(
     const resolver = buildResolver();
     const pluginHints = buildPluginHints(obj.plugins);
     const missingMap = new Map<string, KumoneMissingPlugin>();
+    const mappingMap = new Map<
+        string,
+        { source: string; target: string; count: number; installed: boolean }
+    >();
 
     const result: KumoneImportResult = {
         createdPlaylists: 0,
@@ -268,6 +276,7 @@ export async function importKumoneBackup(
         duplicates: 0,
         invalid: 0,
         missingPlugins: [],
+        mapping: [],
         skipped: { reasons: {}, total: 0 },
     };
 
@@ -296,6 +305,15 @@ export async function importKumoneBackup(
             const mapped = mapKumoneSong(song, resolver);
             if (mapped.item) {
                 items.push(mapped.item);
+                const sk = mapped.sourceKey ?? '?';
+                const tk = mapped.target ?? mapped.item.platform;
+                const mk = `${sk}\u0001${tk}`;
+                const row = mappingMap.get(mk);
+                if (row) {
+                    row.count += 1;
+                } else {
+                    mappingMap.set(mk, { source: sk, target: tk, count: 1, installed: true });
+                }
                 continue;
             }
             const key = mapped.reason ?? 'unknown';
@@ -332,5 +350,6 @@ export async function importKumoneBackup(
     }
 
     result.missingPlugins = [...missingMap.values()].sort((a, b) => b.count - a.count);
+    result.mapping = [...mappingMap.values()].sort((a, b) => b.count - a.count);
     return result;
 }

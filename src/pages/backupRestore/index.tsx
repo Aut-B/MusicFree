@@ -30,6 +30,7 @@ import {
 import { useRestoreBackup } from './hooks/useRestoreBackup';
 import { pickTextFile } from '@/infra/documentPicker';
 import { importKumoneBackup } from '@/core/playlist/importKumoneBackup';
+import { createClient } from 'webdav';
 import { backup } from '@/core/backup';
 import { showAlertDialog } from '@/widgets/overlays/AlertDialog';
 import {
@@ -74,6 +75,9 @@ export default function BackupRestoreScreen() {
     const cancellable = useAtomValue(backupCancellableAtom);
     // 只拿主机名：地址可能内嵌凭据或查询令牌，不能原样常驻在列表里
     const webdavHost = httpHostOf(useConfig('webdav.url') ?? '');
+  const webdavUrlFull = useConfig('webdav.url') ?? '';
+  const webdavUser = useConfig('webdav.username') ?? '';
+  const webdavPass = useConfig('webdav.password') ?? '';
 
     // 正在写入时不放人走：结果页由本页 push，人走了结果就无处可报
     usePreventRemove(op === 'restoring', () => {
@@ -188,6 +192,64 @@ export default function BackupRestoreScreen() {
     } catch (e: any) {
       showToast(`推送失败：${e?.message ?? e}`, { type: 'error' });
     }
+  };
+
+/** 在线导入：连 WebDAV → 列远端目录 → 选 JSON → 在线读取 → 导入（不落本地文件） */
+  const onlineImport = async () => {
+    if (!webdavUrlFull) {
+      showToast('先在 WebDAV 连接里配置地址', { type: 'error' });
+      return;
+    }
+    const client = createClient(webdavUrlFull, {
+      username: webdavUser,
+      password: webdavPass,
+    });
+    let items: any[] = [];
+    try {
+      items = (await client.getDirectoryContents('/MusicFree')) as any[];
+    } catch {
+      try {
+        items = (await client.getDirectoryContents('/')) as any[];
+      } catch (e: any) {
+        showToast(`列目录失败：${e?.message ?? e}`, { type: 'error' });
+        return;
+      }
+    }
+    const files = items.filter(
+      i => i?.type === 'file' && /\.json$/i.test(i.basename ?? i.filename ?? ''),
+    );
+    if (!files.length) {
+      showToast('远端没有 .json 备份文件', { type: 'error' });
+      return;
+    }
+    showActionSheetPanel({
+      title: '选择远端文件导入',
+      items: files.map(f => ({
+        label: f.basename ?? f.filename,
+        onPress: () => {
+          (async () => {
+            try {
+              const text = await client.getFileContents(f.filename, {
+                format: 'text',
+              });
+              const result = await importKumoneBackup(
+                typeof text === 'string' ? text : String(text),
+              );
+              const skipParts = Object.entries(result.skipped.reasons)
+                .map(([r, n]) => `${r}:${n}`)
+                .join('，');
+              showToast(
+                `在线导入完成：歌单 新建${result.createdPlaylists}/复用${result.reusedPlaylists}，歌 +${result.added}` +
+                  (result.skipped.total > 0 ? `；跳过${result.skipped.total}（${skipParts}）` : ''),
+                { type: 'success' },
+              );
+            } catch (e: any) {
+              showToast(`在线导入失败：${e?.message ?? e}`, { type: 'error' });
+            }
+          })().catch(() => {});
+        },
+      })),
+    });
   };
 
 const pickSource = () => {
@@ -351,6 +413,20 @@ const pickSource = () => {
               restoreFrom('webdav').catch(() => {});
             }}
             accessibilityLabel="从 WebDAV 拉取并合并"
+          />
+        </Section>
+      <Section title="在线导入（从 WebDAV 选择文件）">
+          <ListItem
+            title={<Text>在线选择备份文件导入</Text>}
+            subtitle={
+              <Text size="sm" color="textSecondary">
+                连 WebDAV 后列出远端目录里的 .json，直接在线读取导入，不用先下载
+              </Text>
+            }
+            onPress={() => {
+              onlineImport().catch(() => {});
+            }}
+            accessibilityLabel="在线选择备份文件导入"
           />
         </Section>
       </ScrollView>

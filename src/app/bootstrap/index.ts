@@ -97,8 +97,13 @@ export async function bootstrap(): Promise<void> {
         }
         // 在线音源拿不到流：不静默跳过，明确告诉用户在换源/跳过（用户要求的「正在用/已切换/已跳过」提示）
         if (error.code === 'sourceUnavailable' && !isLocalPlatform(error.item.platform)) {
+            // 取证：条目 platform/id + 已装插件 platform 列表，一眼看出是不是没路由到插件
+            let installed = '';
+            try {
+                installed = pluginManager.getOrder().join(',');
+            } catch {}
             showToast(
-                `「${error.item.platform}」音源拿不到流，已尝试其他音源/已跳过`,
+                `「${error.item.platform}」拿不到源 · id=${error.item.id}\n已装插件platform：[${installed}]`,
                 { type: 'info' },
             );
         }

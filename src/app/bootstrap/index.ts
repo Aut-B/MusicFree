@@ -22,8 +22,11 @@ import { isLocalPlatform } from '@/utils/media';
 import { exists, mkdir, writeFile } from '@dr.pogodin/react-native-fs';
 import { NETEASE_PLUGIN_SOURCE } from '@/core/plugin/builtinNeteaseSource';
 import { basePath } from '@/infra/paths';
-import { getOrCreateMMKV } from '@/infra/storage';
-import { repairKumoneImportedPlatforms } from '@/core/playlist/importKumoneBackup';
+import {
+    installedPlatformCatalog,
+    repairKumoneImportedPlatforms,
+    resolveKumonePlatform,
+} from '@/core/playlist/importKumoneBackup';
 import { Platform } from 'react-native';
 
 import { assembleContainer } from '../container';
@@ -87,6 +90,8 @@ export async function bootstrap(): Promise<void> {
         // 存储异常不拖垮启动：保持默认语言
     }
     // 播放失败按需弹提示（并非所有错误码都提示用户）；app 生命周期常驻订阅
+    // 同一首歌只归族重试一次，防止插件确实取不到源时无限重播
+    const retriedAfterRepair = new Set<string>();
     player.subscribeError(error => {
         // 本地曲拉不到源：文件在上次扫描后被移动 / 删除（库里还记着旧路径），或格式不支持 / 文件损坏
         const messageKey =
@@ -99,15 +104,24 @@ export async function bootstrap(): Promise<void> {
         }
         // 在线音源拿不到流：不静默跳过，明确告诉用户在换源/跳过（用户要求的「正在用/已切换/已跳过」提示）
         if (error.code === 'sourceUnavailable' && !isLocalPlatform(error.item.platform)) {
-            // 取证：条目 platform/id + 已装插件 platform 列表，一眼看出是不是没路由到插件
-            let installed = '';
+            const platform = error.item.platform;
+            const id = error.item.id;
+            // 拆成两条：之前一条 Toast 太长，第二行「已装插件列表」在通知栏被截断，
+            // 用户无从判断到底有没有装 B站插件。
+            showToast(`「${platform}」拿不到源 · id=${id}`, { type: 'error' });
             try {
-                installed = pluginManager.getOrder().join(',');
+                showToast(`已装插件platform：[${installedPlatformCatalog().join(',')}]`, {
+                    type: 'info',
+                });
             } catch {}
-            showToast(
-                `「${error.item.platform}」拿不到源 · id=${error.item.id}\n已装插件platform：[${installed}]`,
-                { type: 'info' },
-            );
+            // 播放失败当场归族重试：覆盖装 / 启动修复没跑到也能救回来
+            const key = `${platform}\u0001${id}`;
+            const target = resolveKumonePlatform(platform);
+            if (target && target !== platform && !retriedAfterRepair.has(key)) {
+                retriedAfterRepair.add(key);
+                showToast(`正在归族重试：${platform} → ${target}`, { type: 'info' });
+                void player.play({ ...error.item, platform: target }).catch(() => {});
+            }
         }
     });
     player.subscribePlaybackStarted(item => history.add(item));
@@ -124,13 +138,12 @@ export async function bootstrap(): Promise<void> {
     } catch {
         // setup 失败不挡启动：列表为空，用户可重试；下轮启动再对账
     }
-    // 已导入过的 kumone 歌曲：原名（b站-ios 等）就地改成已装插件的 platform。
-    // 只跑一次（升级后首启）；装新插件后可到「备份与恢复」页手动再修。
+    // 每次启动都检查已导入歌单里的 kumone 原名（不再依赖「首启一次」标记——
+    // 覆盖安装时标记位可能已经存在，导致 400902 的自动修根本没跑）。
     try {
-        const flag = getOrCreateMMKV('playlist.kumoneRepair');
-        if (flag.getString('v2') !== '1') {
-            await repairKumoneImportedPlatforms();
-            flag.set('v2', '1');
+        const r = await repairKumoneImportedPlatforms();
+        if (r.repaired > 0) {
+            showToast(`已自动修复 ${r.repaired} 首的平台映射`, { type: 'info' });
         }
     } catch {
         // 修复失败不挡启动，手动入口可重试
@@ -140,6 +153,26 @@ export async function bootstrap(): Promise<void> {
         await player.setup();
     } catch {
         // player setup 失败不阻塞启动；会话恢复失败时保持空播放态
+    }
+    // 会话恢复的队列是启动时从持久化快照读的，可能是修复前的旧 platform；
+    // 同步修一遍，避免歌单已修好但队列里那条仍是「b站-ios」。
+    try {
+        const queue = player.getQueue();
+        const current = player.getCurrentMusic();
+        const fixed = queue.map(m => {
+            const target = resolveKumonePlatform(m.platform);
+            return target && target !== m.platform ? { ...m, platform: target } : m;
+        });
+        if (fixed.some((m, i) => m !== queue[i]) && current) {
+            const currentTarget = resolveKumonePlatform(current.platform);
+            const nextCurrent =
+                currentTarget && currentTarget !== current.platform
+                    ? { ...current, platform: currentTarget }
+                    : current;
+            await player.replaceQueueAndPlay(nextCurrent, fixed);
+        }
+    } catch {
+        // 队列修复失败不影响启动；播放失败时还有当场归族重试兜底
     }
     activateDeepLinkHandling();
     try {

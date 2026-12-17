@@ -3,6 +3,7 @@ import { download, isDownloadSupported } from '@/core/download';
 import { player } from '@/core/player';
 import { useT } from '@/i18n';
 import { showAddToPlaylistPanel } from '@/widgets/overlays/AddToPlaylistPanel';
+import { showChangeSourcePanel } from '@/widgets/overlays/ChangeSourcePanel';
 
 import type { BatchAction, MusicSelectionSource } from '../lib/sources';
 import type { MusicItem } from '@/types';
@@ -43,6 +44,15 @@ export function useBatchActions(
             // 面板负责后续（选歌单 / 新建），开面板不代表已加入，故保留选中
             execute: async items => {
                 showAddToPlaylistPanel({ items: [...items] });
+                return { disposition: 'stay', applied: false };
+            },
+        },
+        {
+            icon: 'refresh-cw',
+            label: '换音源',
+            // 面板负责选目标插件与逐首重解析；开面板不代表已换，故保留选中
+            execute: async items => {
+                showChangeSourcePanel({ items: [...items] });
                 return { disposition: 'stay', applied: false };
             },
         },

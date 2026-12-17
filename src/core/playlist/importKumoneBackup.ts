@@ -74,7 +74,7 @@ const FAMILY_ALIASES: Record<string, string[]> = {
 /** 已装插件的 platform 可能带后缀（如「哔哩哔哩 (B站)」），按特征词归族 */
 function familyFromInstalledName(name: string): string | undefined {
     const n = norm(name);
-    if (n.includes('bilibili') || n.includes('哔哩哔哩') || n.includes('b站')) return 'bilibili';
+    if (n.includes('bilibili') || n.includes('bili') || n.includes('哔哩') || n.includes('b站')) return 'bilibili';
     if (n.includes('网易') || n.includes('netease') || n === 'wy') return 'netease';
     if (n.includes('酷我') || n.includes('kw')) return 'kw';
     if (n.includes('酷狗') || n.includes('kg')) return 'kg';
@@ -399,6 +399,21 @@ export async function importKumoneBackup(
     result.missingPlugins = [...missingMap.values()].sort((a, b) => b.count - a.count);
     result.mapping = [...mappingMap.values()].sort((a, b) => b.count - a.count);
     return result;
+}
+
+/** 已装插件清单（按当前顺序），供取证 Toast / 手动修复入口展示 */
+export function installedPlatformCatalog(): string[] {
+    return pluginManager.getOrder();
+}
+
+/** 把 kumone 原名解析成当前已装插件的 platform；已是已装原名则原样返回；没装对应插件返回 undefined */
+export function resolveKumonePlatform(raw: string | undefined): string | undefined {
+    if (typeof raw !== 'string' || !raw) return undefined;
+    const r = buildResolver();
+    if (r.installedByNorm.has(norm(raw))) return raw;
+    const family = familyOf(raw);
+    if (!family || family === 'local') return undefined;
+    return r.familyToInstalled.get(family) ?? (family === 'netease' ? BUILTIN_NETEASE : undefined);
 }
 
 export interface KumoneRepairResult {

@@ -24,6 +24,7 @@ import { useSleepTimerSummary } from '@/widgets/hooks/useSleepTimerSummary';
 import { showConfirmDialog } from '@/widgets/overlays/ConfirmDialog';
 
 import { showAddToPlaylistPanel } from './AddToPlaylistPanel';
+import { showChangeSourcePanel } from './ChangeSourcePanel';
 import { showLyricSearchPanel } from './LyricSearchPanel';
 import {
     formatPlaybackRate,
@@ -420,6 +421,18 @@ function MusicItemOptionsPanelView({
                         value={downloadRow.value}
                         disabled={isDownloaded}
                         onPress={isDownloaded ? undefined : startDownload}
+                    />
+                )}
+                {/* 换音源：从酷狗/B站等导入的歌，原插件失效时可换成已装插件的同名歌 */}
+                {isLocal ? null : (
+                    <PanelRow
+                        icon="refresh-cw"
+                        label="换音源"
+                        value="选已装插件 · 按标题作者重解析"
+                        onPress={() => {
+                            close();
+                            showChangeSourcePanel({ items: [item] });
+                        }}
                     />
                 )}
                 {/*

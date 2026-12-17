@@ -401,6 +401,11 @@ export async function importKumoneBackup(
     return result;
 }
 
+/** 供播放失败兜底：判定某 platform 属哪个音源族 */
+export function platformFamily(platform: string): string | undefined {
+    return familyOf(platform) ?? familyFromInstalledName(platform);
+}
+
 /** 已装插件清单（按当前顺序），供取证 Toast / 手动修复入口展示 */
 export function installedPlatformCatalog(): string[] {
     return pluginManager.getOrder();

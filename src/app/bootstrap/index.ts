@@ -27,6 +27,10 @@ import {
     repairKumoneImportedPlatforms,
     resolveKumonePlatform,
 } from '@/core/playlist/importKumoneBackup';
+import {
+    persistChanges,
+    tryAutoSourceFallback,
+} from '@/core/playlist/changeSource';
 import { Platform } from 'react-native';
 
 import { assembleContainer } from '../container';
@@ -114,14 +118,24 @@ export async function bootstrap(): Promise<void> {
                     type: 'info',
                 });
             } catch {}
-            // 播放失败当场归族重试：覆盖装 / 启动修复没跑到也能救回来
+            // 播放失败当场兜底：先按名字归族，再在同族已装插件间逐个试取源；
+            // 截图已证明「platform=bilibili 且插件已装」仍会失败，光改名字不够。
             const key = `${platform}\u0001${id}`;
-            const target = resolveKumonePlatform(platform);
-            if (target && target !== platform && !retriedAfterRepair.has(key)) {
-                retriedAfterRepair.add(key);
-                showToast(`正在归族重试：${platform} → ${target}`, { type: 'info' });
-                void player.play({ ...error.item, platform: target }).catch(() => {});
-            }
+            if (retriedAfterRepair.has(key)) return;
+            retriedAfterRepair.add(key);
+            void (async () => {
+                const fallback = await tryAutoSourceFallback(error.item);
+                showToast(`同族兜底 ${fallback.reason}`, {
+                    type: fallback.next ? 'success' : 'info',
+                });
+                if (fallback.next) {
+                    await persistChanges(new Map([[key, fallback.next]]));
+                    try {
+                        await player.removeFromQueue(error.item);
+                    } catch {}
+                    await player.play(fallback.next);
+                }
+            })().catch(() => {});
         }
     });
     player.subscribePlaybackStarted(item => history.add(item));

@@ -6,6 +6,7 @@
 import { player } from '@/core/player';
 import { playlist } from '@/core/playlist';
 import { pluginManager } from '@/core/plugin';
+import { platformFamily } from '@/core/playlist/importKumoneBackup';
 import type { MusicItem } from '@/types/music';
 
 export interface SourcePluginOption {
@@ -99,7 +100,7 @@ async function mapWithLimit<T, R>(
 }
 
 /** 把换源结果写回所有含这首歌的本地歌单（同一首可在多个歌单/我喜欢里） */
-async function persistChanges(changes: ReadonlyMap<string, MusicItem>): Promise<void> {
+export async function persistChanges(changes: ReadonlyMap<string, MusicItem>): Promise<void> {
     if (!changes.size) return;
     const ids = new Set<string>();
     for (const oldId of changes.keys()) {
@@ -185,4 +186,63 @@ export async function changeMusicSource(
         }
     }
     return result;
+}
+
+export interface AutoFallbackResult {
+    /** 找到可用目标的改写条目（platform 已换成目标插件） */
+    next?: MusicItem;
+    /** 每个候选的实际结果，进 Toast 取证；成功时也带上成功原因 */
+    reason: string;
+}
+
+/**
+ * 播放取不到源时的当场兜底：同一音源族内逐个试已装插件（先直接取源，再按标题作者搜），
+ * 找到可用目标就返回改写条目，由调用方写回歌单并重播。成功/失败原因都写进 Toast。
+ */
+export async function tryAutoSourceFallback(item: MusicItem): Promise<AutoFallbackResult> {
+    const family = platformFamily(item.platform);
+    if (!family) {
+        return { reason: `「${item.platform}」不属于已识别的音源族` };
+    }
+    const candidates = pluginManager
+        .getOrder()
+        .filter(p => p !== item.platform && platformFamily(p) === family);
+    if (!candidates.length) {
+        return { reason: `同族插件只有「${item.platform}」，没有可换目标` };
+    }
+    const reasons: string[] = [];
+    for (const platform of candidates) {
+        const p = pluginManager.getByPlatform(platform);
+        if (!p) continue;
+        try {
+            const src = await p.methods.getMediaSource(item, 'standard');
+            if (src) {
+                return { next: { ...item, platform }, reason: `→ ${platform} 直接取源成功` };
+            }
+            reasons.push(`${platform}:取源为空`);
+        } catch (e: any) {
+            reasons.push(`${platform}:${String(e?.message ?? '取源异常').slice(0, 50)}`);
+        }
+    }
+    // 直接取源都不行：按标题+作者搜同族插件的目标条目再取源
+    for (const platform of candidates) {
+        const p = pluginManager.getByPlatform(platform);
+        if (!p?.supportedMethods.has('search')) continue;
+        try {
+            const res = await p.methods.search(`${item.title} ${item.artist ?? ''}`.trim(), 1, 'music');
+            const hit = pickCandidate(item, res?.data ?? []);
+            if (!hit) {
+                reasons.push(`${platform}:搜不到同名`);
+                continue;
+            }
+            const src = await p.methods.getMediaSource(hit, 'standard');
+            if (src) {
+                return { next: { ...hit, platform }, reason: `→ ${platform} 搜索命中并取源成功` };
+            }
+            reasons.push(`${platform}:搜到但取源为空`);
+        } catch (e: any) {
+            reasons.push(`${platform}:${String(e?.message ?? '搜索异常').slice(0, 50)}`);
+        }
+    }
+    return { reason: reasons.join('；') || '同族插件全部失败' };
 }

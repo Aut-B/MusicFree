@@ -125,9 +125,12 @@ export async function bootstrap(): Promise<void> {
             retriedAfterRepair.add(key);
             void (async () => {
                 const fallback = await tryAutoSourceFallback(error.item);
-                showToast(`同族兜底 ${fallback.reason}`, {
-                    type: fallback.next ? 'success' : 'info',
-                });
+                // 每个候选/每条通路单独一条 Toast，长结果不再被通知栏截断
+                for (const detail of fallback.details.slice(0, 6)) {
+                    showToast(`同族兜底 ${detail}`, {
+                        type: fallback.next && detail.startsWith('→') ? 'success' : 'info',
+                    });
+                }
                 if (fallback.next) {
                     await persistChanges(new Map([[key, fallback.next]]));
                     try {

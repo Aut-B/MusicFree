@@ -7,6 +7,7 @@ import { player } from '@/core/player';
 import { playlist } from '@/core/playlist';
 import { pluginManager } from '@/core/plugin';
 import { platformFamily } from '@/core/playlist/importKumoneBackup';
+import { resolveBilibiliSource } from '@/core/playlist/bilibiliFallback';
 import type { MusicItem } from '@/types/music';
 
 export interface SourcePluginOption {
@@ -189,39 +190,40 @@ export async function changeMusicSource(
 }
 
 export interface AutoFallbackResult {
-    /** 找到可用目标的改写条目（platform 已换成目标插件） */
+    /** 找到可用目标的改写条目（换插件平台，或给 B站条目内嵌直取音源） */
     next?: MusicItem;
-    /** 每个候选的实际结果，进 Toast 取证；成功时也带上成功原因 */
-    reason: string;
+    /** 每个候选/每条通路的实测结果；调用方逐条弹 Toast，避免一条长文被截断 */
+    details: string[];
 }
 
 /**
  * 播放取不到源时的当场兜底：同一音源族内逐个试已装插件（先直接取源，再按标题作者搜），
- * 找到可用目标就返回改写条目，由调用方写回歌单并重播。成功/失败原因都写进 Toast。
+ * B站族再走直取通路（BV→cid→playurl）。找到可用目标就返回改写条目，由调用方写回歌单并重播。
  */
 export async function tryAutoSourceFallback(item: MusicItem): Promise<AutoFallbackResult> {
     const family = platformFamily(item.platform);
     if (!family) {
-        return { reason: `「${item.platform}」不属于已识别的音源族` };
+        return { details: [`「${item.platform}」不属于已识别的音源族`] };
     }
+    const details: string[] = [];
     const candidates = pluginManager
         .getOrder()
         .filter(p => p !== item.platform && platformFamily(p) === family);
     if (!candidates.length) {
-        return { reason: `同族插件只有「${item.platform}」，没有可换目标` };
+        details.push(`同族插件只有「${item.platform}」，没有可换目标`);
     }
-    const reasons: string[] = [];
     for (const platform of candidates) {
         const p = pluginManager.getByPlatform(platform);
         if (!p) continue;
         try {
             const src = await p.methods.getMediaSource(item, 'standard');
             if (src) {
-                return { next: { ...item, platform }, reason: `→ ${platform} 直接取源成功` };
+                details.push(`→ ${platform} 直接取源成功`);
+                return { next: { ...item, platform }, details };
             }
-            reasons.push(`${platform}:取源为空`);
+            details.push(`${platform}:取源为空`);
         } catch (e: any) {
-            reasons.push(`${platform}:${String(e?.message ?? '取源异常').slice(0, 50)}`);
+            details.push(`${platform}:${String(e?.message ?? '取源异常').slice(0, 80)}`);
         }
     }
     // 直接取源都不行：按标题+作者搜同族插件的目标条目再取源
@@ -232,17 +234,36 @@ export async function tryAutoSourceFallback(item: MusicItem): Promise<AutoFallba
             const res = await p.methods.search(`${item.title} ${item.artist ?? ''}`.trim(), 1, 'music');
             const hit = pickCandidate(item, res?.data ?? []);
             if (!hit) {
-                reasons.push(`${platform}:搜不到同名`);
+                details.push(`${platform}:搜不到同名`);
                 continue;
             }
             const src = await p.methods.getMediaSource(hit, 'standard');
             if (src) {
-                return { next: { ...hit, platform }, reason: `→ ${platform} 搜索命中并取源成功` };
+                details.push(`→ ${platform} 搜索命中并取源成功`);
+                return { next: { ...hit, platform }, details };
             }
-            reasons.push(`${platform}:搜到但取源为空`);
+            details.push(`${platform}:搜到但取源为空`);
         } catch (e: any) {
-            reasons.push(`${platform}:${String(e?.message ?? '搜索异常').slice(0, 50)}`);
+            details.push(`${platform}:${String(e?.message ?? '搜索异常').slice(0, 80)}`);
         }
     }
-    return { reason: reasons.join('；') || '同族插件全部失败' };
+    // B站族最后兜底：插件崩溃（实锤 Cannot read property 'cid' of undefined）时自己走
+    // B站公开接口拿音频直链，写进 item.source，播放器插件失败后会用内嵌音源直接播。
+    if (family === 'bilibili') {
+        const r = await resolveBilibiliSource(item);
+        details.push(r.reason);
+        if (r.source) {
+            return {
+                next: {
+                    ...item,
+                    source: { ...item.source, standard: r.source },
+                },
+                details,
+            };
+        }
+    }
+    if (details.length === 0) {
+        details.push('同族插件全部失败');
+    }
+    return { details };
 }

@@ -71,6 +71,20 @@ const FAMILY_ALIASES: Record<string, string[]> = {
     local: ['本地', 'local'],
 };
 
+/** 已装插件的 platform 可能带后缀（如「哔哩哔哩 (B站)」），按特征词归族 */
+function familyFromInstalledName(name: string): string | undefined {
+    const n = norm(name);
+    if (n.includes('bilibili') || n.includes('哔哩哔哩') || n.includes('b站')) return 'bilibili';
+    if (n.includes('网易') || n.includes('netease') || n === 'wy') return 'netease';
+    if (n.includes('酷我') || n.includes('kw')) return 'kw';
+    if (n.includes('酷狗') || n.includes('kg')) return 'kg';
+    if (n.includes('qq')) return 'qq';
+    if (n.includes('抖音') || n.includes('douyin')) return 'douyin';
+    if (n.includes('tiktok')) return 'tiktok';
+    if (n.includes('小蜗') || n.includes('xiaowo')) return 'xiaowo';
+    return undefined;
+}
+
 function norm(s: string): string {
     return s.toLowerCase().replace(/\s+/g, '');
 }
@@ -138,6 +152,13 @@ function buildResolver(): Resolver {
             .find(p => p !== undefined);
         if (hit) {
             familyToInstalled.set(family, hit);
+        }
+    }
+    // 别名没命中时按插件名的特征词兜底（「哔哩哔哩 (B站)」这类带后缀的名字）
+    for (const p of installed) {
+        const fam = familyFromInstalledName(p);
+        if (fam && !familyToInstalled.has(fam)) {
+            familyToInstalled.set(fam, p);
         }
     }
     return { installedByNorm, familyToInstalled };
@@ -376,6 +397,87 @@ export async function importKumoneBackup(
     }
 
     result.missingPlugins = [...missingMap.values()].sort((a, b) => b.count - a.count);
+    result.mapping = [...mappingMap.values()].sort((a, b) => b.count - a.count);
+    return result;
+}
+
+export interface KumoneRepairResult {
+    /** 实际改写的歌单数 */
+    playlists: number;
+    /** 检查过的条目数 */
+    checked: number;
+    /** 改写的条目数 */
+    repaired: number;
+    /** 仍是 kumone 原名但找不到对应已装插件的条目数 */
+    unresolved: number;
+    /** 原名 → 已装插件 platform → 条数（自证用） */
+    mapping: Array<{ from: string; to: string; count: number }>;
+}
+
+/**
+ * 修复「以前已经导入过」的歌曲：kumone 原名（b站-ios / 网易音乐 …）留在
+ * MusicItem.platform 里，路由只认已装插件声明的 platform，所以仍然拿不到源。
+ * 重新导入会因 platform+id 去重直接跳过旧条目——必须就地改掉旧条目的 platform。
+ * 除 platform 外所有字段（bvid / 320hash / songmid / albumId …）一律原样保留。
+ */
+export async function repairKumoneImportedPlatforms(): Promise<KumoneRepairResult> {
+    const resolver = buildResolver();
+    const result: KumoneRepairResult = {
+        playlists: 0,
+        checked: 0,
+        repaired: 0,
+        unresolved: 0,
+        mapping: [],
+    };
+    const mappingMap = new Map<string, { from: string; to: string; count: number }>();
+    for (const summary of playlist.getLocalPlaylists()) {
+        let detail;
+        try {
+            detail = await playlist.loadLocalPlaylist(summary.id);
+        } catch {
+            continue;
+        }
+        if (!detail) {
+            continue;
+        }
+        let changed = false;
+        const fixed: MusicItem[] = detail.musicList.map(item => {
+            result.checked += 1;
+            const raw = item?.platform;
+            if (typeof raw !== 'string') {
+                return item;
+            }
+            // 已经是已装插件原名：不动
+            if (resolver.installedByNorm.has(norm(raw))) {
+                return item;
+            }
+            const family = familyOf(raw);
+            if (!family || family === 'local') {
+                return item;
+            }
+            const target =
+                resolver.familyToInstalled.get(family) ??
+                (family === 'netease' ? BUILTIN_NETEASE : undefined);
+            if (!target) {
+                result.unresolved += 1;
+                return item;
+            }
+            changed = true;
+            result.repaired += 1;
+            const key = `${raw}\u0001${target}`;
+            const row = mappingMap.get(key);
+            if (row) {
+                row.count += 1;
+            } else {
+                mappingMap.set(key, { from: raw, to: target, count: 1 });
+            }
+            return { ...item, platform: target } as MusicItem;
+        });
+        if (changed) {
+            await playlist.setLocalPlaylistMusic(summary.id, fixed);
+            result.playlists += 1;
+        }
+    }
     result.mapping = [...mappingMap.values()].sort((a, b) => b.count - a.count);
     return result;
 }

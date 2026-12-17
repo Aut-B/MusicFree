@@ -29,7 +29,7 @@ import {
 } from './hooks/useParseBackupSource';
 import { useRestoreBackup } from './hooks/useRestoreBackup';
 import { pickTextFile } from '@/infra/documentPicker';
-import { importKumoneBackup } from '@/core/playlist/importKumoneBackup';
+import { importKumoneBackup, repairKumoneImportedPlatforms } from '@/core/playlist/importKumoneBackup';
 import { createClient } from 'webdav';
 import { backup } from '@/core/backup';
 import { showAlertDialog } from '@/widgets/overlays/AlertDialog';
@@ -183,6 +183,28 @@ export default function BackupRestoreScreen() {
       showToast(`导入失败：${e?.message ?? e}`, { type: 'error' });
     }
   };
+
+    /** 已导入过的旧条目就地改 platform（重导入会被去重跳过，必须单独修） */
+    const fixImportedPlatforms = async () => {
+        try {
+            const r = await repairKumoneImportedPlatforms();
+            showToast(
+                `平台修复：检查 ${r.checked} 首，改写 ${r.repaired} 首（${r.playlists} 个歌单）` +
+                  (r.unresolved > 0 ? `，未匹配插件 ${r.unresolved} 首` : ''),
+                { type: r.unresolved > 0 ? 'info' : 'success' },
+            );
+            if (r.mapping.length) {
+                await showAlertDialog({
+                    title: '平台映射自证（原名 → 已装插件）',
+                    message: r.mapping
+                        .map(m => `${m.from} → ${m.to}：${m.count} 首`)
+                        .join('\n'),
+                });
+            }
+        } catch (e: any) {
+            showToast(`平台修复失败：${e?.message ?? e}`, { type: 'error' });
+        }
+    };
 
 /** WebDAV 在线推送：直接把本地歌单/备份写到 WebDAV，不落本地文件 */
   const syncPush = async () => {
@@ -387,6 +409,18 @@ const pickSource = () => {
               importKumone().catch(() => {});
             }}
             accessibilityLabel="导入 kumone 歌单"
+          />
+          <ListItem
+            title={<Text>修复已导入歌曲的平台映射</Text>}
+            subtitle={
+              <Text size="sm" color="textSecondary">
+                旧备份导入的「b站-ios / 网易音乐」原名就地改成已装插件的真实 platform，不动歌曲其它字段
+              </Text>
+            }
+            onPress={() => {
+              fixImportedPlatforms().catch(() => {});
+            }}
+            accessibilityLabel="修复已导入歌曲的平台映射"
           />
         </Section>
       <Section title="WebDAV 在线同步（不下载文件）">

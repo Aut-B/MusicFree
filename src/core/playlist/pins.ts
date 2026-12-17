@@ -2,7 +2,7 @@
  * 歌单置顶：pinned 歌单 id 存本地 MMKV（不走 config 迁移），
  * 列表按 pinned 优先排序；千条级只做一次 Set 判断，守 6S。
  */
-import getOrCreateMMKV from '@/utils/getOrCreateMMKV';
+import { getOrCreateMMKV } from '@/infra/storage';
 
 const store = getOrCreateMMKV('playlist.pins');
 const KEY = 'pinnedIds';

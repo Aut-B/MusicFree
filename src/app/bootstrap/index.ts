@@ -22,6 +22,8 @@ import { isLocalPlatform } from '@/utils/media';
 import { exists, mkdir, writeFile } from '@dr.pogodin/react-native-fs';
 import { NETEASE_PLUGIN_SOURCE } from '@/core/plugin/builtinNeteaseSource';
 import { basePath } from '@/infra/paths';
+import { getOrCreateMMKV } from '@/infra/storage';
+import { repairKumoneImportedPlatforms } from '@/core/playlist/importKumoneBackup';
 import { Platform } from 'react-native';
 
 import { assembleContainer } from '../container';
@@ -121,6 +123,17 @@ export async function bootstrap(): Promise<void> {
         await pluginManager.setup();
     } catch {
         // setup 失败不挡启动：列表为空，用户可重试；下轮启动再对账
+    }
+    // 已导入过的 kumone 歌曲：原名（b站-ios 等）就地改成已装插件的 platform。
+    // 只跑一次（升级后首启）；装新插件后可到「备份与恢复」页手动再修。
+    try {
+        const flag = getOrCreateMMKV('playlist.kumoneRepair');
+        if (flag.getString('v2') !== '1') {
+            await repairKumoneImportedPlatforms();
+            flag.set('v2', '1');
+        }
+    } catch {
+        // 修复失败不挡启动，手动入口可重试
     }
     try {
         // 插件就绪后启动 player；会话恢复的自动续播依赖插件解析音源

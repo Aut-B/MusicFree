@@ -275,6 +275,10 @@ function sortEntries(
             return sortByField(entries, 'album', false);
         case PlaylistMusicSortMode.AlbumDesc:
             return sortByField(entries, 'album', true);
+        case PlaylistMusicSortMode.Duration:
+            return sortByDuration(entries, false);
+        case PlaylistMusicSortMode.DurationDesc:
+            return sortByDuration(entries, true);
     }
 }
 
@@ -317,6 +321,22 @@ function sortByField(
                     fieldValue(b.item, field),
                 ),
         )
+        .map(entry => entry.item);
+}
+
+/** 按时长（秒）稳定排序；缺省/非数当 0，与字段排序同样保留并列的 manual 序 */
+function sortByDuration(
+    entries: readonly PlaylistMusicEntry[],
+    desc: boolean,
+): MusicItem[] {
+    const dir = desc ? -1 : 1;
+    const secs = (item: MusicItem) =>
+        typeof item.duration === 'number' && Number.isFinite(item.duration)
+            ? item.duration
+            : 0;
+    return entries
+        .slice()
+        .sort((a, b) => dir * (secs(a.item) - secs(b.item)))
         .map(entry => entry.item);
 }
 

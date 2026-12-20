@@ -57,7 +57,9 @@ export interface ConfigSchema {
         | 'album'
         | 'albumDesc'
         | 'addedAt'
-        | 'addedAtDesc';
+        | 'addedAtDesc'
+        | 'duration'
+        | 'durationDesc';
     /** 搜索：点单曲的行为——playMusic=仅播放该曲；playMusicAndReplace=用当前来源结果替换队列并播放（legacy wire 冻结） */
     'basic.clickMusicInSearch': 'playMusic' | 'playMusicAndReplace';
     /** 界面：停留在正在播放页时保持屏幕常亮 */
@@ -269,6 +271,8 @@ export const configRules = {
         'albumDesc',
         'addedAt',
         'addedAtDesc',
+        'duration',
+        'durationDesc',
     ),
     'basic.clickMusicInSearch': oneOf('playMusic', 'playMusicAndReplace'),
     'basic.musicDetailAwake': isBoolean,

@@ -247,6 +247,33 @@ export async function tryAutoSourceFallback(item: MusicItem): Promise<AutoFallba
             details.push(`${platform}:${String(e?.message ?? '搜索异常').slice(0, 80)}`);
         }
     }
+    // 网易云族：内置 B站直取（插件自己的 getBiliMediaSource）之外，再试已装的 B站系插件——
+    // 用户实测「B站 iOS」「哔哩哔哩」两个插件搜同一首歌能对齐能听，用它们的 search 结果来选。
+    if (family === 'netease') {
+        const biliPlugins = pluginManager
+            .getOrder()
+            .filter(pl => pl !== item.platform && platformFamily(pl) === 'bilibili');
+        for (const platform of biliPlugins) {
+            const p = pluginManager.getByPlatform(platform);
+            if (!p?.supportedMethods.has('search')) continue;
+            try {
+                const res = await p.methods.search(`${item.title} ${item.artist ?? ''}`.trim(), 1, 'music');
+                const hit = pickCandidate(item, res?.data ?? []);
+                if (!hit) {
+                    details.push(`${platform}:搜不到同名`);
+                    continue;
+                }
+                const src = await p.methods.getMediaSource(hit, 'standard');
+                if (src) {
+                    details.push(`→ ${platform} 搜索命中并取源成功`);
+                    return { next: { ...hit, platform }, details };
+                }
+                details.push(`${platform}:搜到但取源为空`);
+            } catch (e: any) {
+                details.push(`${platform}:${String(e?.message ?? '搜索异常').slice(0, 80)}`);
+            }
+        }
+    }
     // B站族最后兜底：插件崩溃（实锤 Cannot read property 'cid' of undefined）时自己走
     // B站公开接口拿音频直链，写进 item.source，播放器插件失败后会用内嵌音源直接播。
     if (family === 'bilibili') {

@@ -372,6 +372,7 @@
     },
     "musicCollectionDetail": {
         "addToPlaylist": "添加到歌单",
+        "batchChangeSource": "批量改音源",
         "batchManage": "批量管理",
         "emptyTitle": "暂无歌曲",
         "a11y": {
@@ -386,6 +387,10 @@
         }
     },
     "playlistDetail": {
+        "pin": "置顶歌单",
+        "unpin": "取消置顶",
+        "pinned": "已置顶",
+        "unpinned": "已取消置顶",
         "createdAt": "创建于 {date}",
         "notFound": "歌单不存在",
         "degraded": "歌单存储异常，暂时无法编辑",
@@ -425,7 +430,9 @@
         "actions": {
             "playNext": "下一首播放",
             "addToPlaylist": "添加到歌单",
-            "remove": "移除"
+            "remove": "移除",
+            "moveTop": "移到最前",
+            "moveBottom": "移到最后"
         }
     },
     "playlistEditor": {
@@ -646,6 +653,10 @@
             "empty": "暂无歌单",
             "createPlaylist": "新建歌单",
             "playlistName": "歌单名称",
+            "pin": "置顶",
+            "unpin": "取消置顶",
+            "pinned": "已置顶",
+            "unpinned": "已取消置顶",
             "batchManage": "批量管理"
         },
         "drawer": {

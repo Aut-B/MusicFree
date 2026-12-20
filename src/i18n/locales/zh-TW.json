@@ -372,6 +372,7 @@
     },
     "musicCollectionDetail": {
         "addToPlaylist": "新增至歌單",
+        "batchChangeSource": "批量改音源",
         "batchManage": "批量管理",
         "emptyTitle": "暫無歌曲",
         "a11y": {
@@ -386,6 +387,10 @@
         }
     },
     "playlistDetail": {
+        "pin": "置頂歌單",
+        "unpin": "取消置頂",
+        "pinned": "已置頂",
+        "unpinned": "已取消置頂",
         "createdAt": "建立於 {date}",
         "notFound": "歌單不存在",
         "degraded": "歌單儲存異常，暫時無法編輯",
@@ -425,7 +430,9 @@
         "actions": {
             "playNext": "下一首播放",
             "addToPlaylist": "新增至歌單",
-            "remove": "移除"
+            "remove": "移除",
+            "moveTop": "移到最前",
+            "moveBottom": "移到最後"
         }
     },
     "playlistEditor": {
@@ -646,6 +653,10 @@
             "empty": "暫無歌單",
             "createPlaylist": "建立歌單",
             "playlistName": "歌單名稱",
+            "pin": "置頂",
+            "unpin": "取消置頂",
+            "pinned": "已置頂",
+            "unpinned": "已取消置頂",
             "batchManage": "批量管理"
         },
         "drawer": {

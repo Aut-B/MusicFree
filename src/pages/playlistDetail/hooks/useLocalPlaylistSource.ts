@@ -7,7 +7,9 @@ import { errorLog } from '@/core/errorLog';
 import {
     PlaylistMusicSortMode,
     playlist,
+    setPlaylistPinned,
     useLoadedPlaylistDetail,
+    usePinnedPlaylistIds,
     usePlaylistStatus,
 } from '@/core/playlist';
 import { useT } from '@/i18n';
@@ -35,6 +37,8 @@ const SORT_MODES = [
     PlaylistMusicSortMode.AlbumDesc,
     PlaylistMusicSortMode.AddedAt,
     PlaylistMusicSortMode.AddedAtDesc,
+    PlaylistMusicSortMode.Duration,
+    PlaylistMusicSortMode.DurationDesc,
 ] as const;
 
 /**
@@ -44,6 +48,7 @@ const SORT_MODES = [
  */
 export function useLocalPlaylistSource(id: string): MusicCollectionSource {
     const t = useT();
+    const pinnedIds = usePinnedPlaylistIds();
     const detail = useLoadedPlaylistDetail(id);
     const status = usePlaylistStatus();
     const navigation = useNavigation();
@@ -173,6 +178,23 @@ export function useLocalPlaylistSource(id: string): MusicCollectionSource {
             onPress: () => navigation.navigate('EditPlaylistInfo', { id }),
         });
         if (detail.kind !== 'favorite') {
+            const pinned = pinnedIds.includes(id);
+            overflowActions.push({
+                label: pinned
+                    ? t('playlistDetail.unpin')
+                    : t('playlistDetail.pin'),
+                icon: 'arrow-up-to-line',
+                disabled: degraded,
+                onPress: () => {
+                    setPlaylistPinned(id, !pinned);
+                    showToast(
+                        pinned
+                            ? t('playlistDetail.unpinned')
+                            : t('playlistDetail.pinned'),
+                        { type: 'success' },
+                    );
+                },
+            });
             overflowActions.push({
                 label: t('playlistDetail.delete'),
                 icon: 'trash-2',

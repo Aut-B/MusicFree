@@ -136,6 +136,8 @@ const CANONICAL_SORT_MODES = {
     albumDesc: true,
     addedAt: true,
     addedAtDesc: true,
+    duration: true,
+    durationDesc: true,
 } satisfies Record<`${PlaylistMusicSortMode}`, true>;
 
 /**

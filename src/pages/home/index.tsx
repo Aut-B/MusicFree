@@ -10,7 +10,10 @@ import { ContentUnavailable } from '@/components/ui/ContentUnavailable';
 import {
     LOCAL_PLAYLIST_TITLE_MAX_LENGTH,
     playlist,
+    setPlaylistPinned,
+    sortPlaylistsPinnedFirst,
     useLocalPlaylists,
+    usePinnedPlaylistIds,
     useStarredPlaylists,
 } from '@/core/playlist';
 import { layout, space } from '@/design';
@@ -21,6 +24,7 @@ import { mediaKey } from '@/utils/media';
 import { LocalPlaylistRow } from '@/widgets/LocalPlaylistRow';
 import { MediaRow } from '@/widgets/MediaRow';
 import { MusicBar } from '@/widgets/MusicBar';
+import { showActionSheetPanel } from '@/widgets/overlays/ActionSheetPanel';
 import { showTextPromptPanel } from '@/widgets/overlays/TextPromptPanel';
 
 import { HomeBottomInset } from './components/HomeBottomInset';
@@ -61,6 +65,9 @@ export default function HomeScreen() {
     const [tab, setTab] = useState<PlaylistTab>('local');
     const local = useLocalPlaylists();
     const starred = useStarredPlaylists();
+    const pinnedIds = usePinnedPlaylistIds();
+    const orderedLocal = sortPlaylistsPinnedFirst(local);
+    const orderedStarred = sortPlaylistsPinnedFirst(starred);
     const { width, height } = useWindowDimensions();
     // 只在真的过宽时才包一层：手机上恒等于原来的结构。
     // 矮窗（手机横屏）例外——那里宽度是唯一的余量，限宽换来的留白反而让入口网格多占一行
@@ -71,14 +78,14 @@ export default function HomeScreen() {
     // 本页自身也订阅 useT，故 tab / 歌单 / 语言变化时重渲，就地映射即按需重算
     const rows: PlaylistRowItem[] =
         tab === 'local'
-            ? local.map(p => ({
+            ? orderedLocal.map(p => ({
                   kind: 'local' as const,
                   key: p.id,
                   item: p,
                   onPress: () =>
                       navigation.navigate('PlaylistDetail', { id: p.id }),
               }))
-            : starred.map(p => ({
+            : orderedStarred.map(p => ({
                   kind: 'starred' as const,
                   key: mediaKey(p),
                   item: p,
@@ -89,6 +96,32 @@ export default function HomeScreen() {
                   },
               }));
 
+    const openPlaylistMenu = useCallback(
+        (id: string) => {
+            const pinned = pinnedIds.includes(id);
+            showActionSheetPanel({
+                items: [
+                    {
+                        icon: 'arrow-up-to-line',
+                        label: pinned
+                            ? t('home.playlists.unpin')
+                            : t('home.playlists.pin'),
+                        onPress: () => {
+                            setPlaylistPinned(id, !pinned);
+                            showToast(
+                                pinned
+                                    ? t('home.playlists.unpinned')
+                                    : t('home.playlists.pinned'),
+                                { type: 'success' },
+                            );
+                        },
+                    },
+                ],
+            });
+        },
+        [pinnedIds, t],
+    );
+
     const renderItem = useCallback(
         ({ item }: { item: PlaylistRowItem }) => {
             const row =
@@ -97,9 +130,15 @@ export default function HomeScreen() {
                         type="playlist"
                         item={item.item}
                         onPress={item.onPress}
+                        onLongPress={() => openPlaylistMenu(item.item.id)}
                     />
                 ) : (
-                    <LocalPlaylistRow item={item.item} onPress={item.onPress} />
+                    <LocalPlaylistRow
+                        item={item.item}
+                        onPress={item.onPress}
+                        pinned={pinnedIds.includes(item.item.id)}
+                        onLongPress={() => openPlaylistMenu(item.item.id)}
+                    />
                 );
             return constrain ? (
                 <View style={styles.constrained}>{row}</View>
@@ -107,7 +146,7 @@ export default function HomeScreen() {
                 row
             );
         },
-        [constrain],
+        [constrain, pinnedIds, openPlaylistMenu],
     );
 
     // 新建本地歌单：输入名 → createLocalPlaylist；成功切本地 tab 让新歌单（反应式出现）可见，失败留面板重试

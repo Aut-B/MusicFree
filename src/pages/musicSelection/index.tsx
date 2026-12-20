@@ -60,7 +60,7 @@ export default function MusicSelectionScreen() {
         () => showToast(t('feedback.operationFailed'), { type: 'error' }),
         [t],
     );
-    const { status, items, canReorder, moveItem, applyRemoved, retry } =
+    const { status, items, canReorder, moveItem, applyOrder, applyRemoved, retry } =
         useEditableList(source, mediaKey, onWriteFailed);
     const selection = useSelectionMode(items, mediaKey);
     // 删除落地后同步快照（按 key）；选中集按 items 派生，失效 key 自动剔除
@@ -68,7 +68,7 @@ export default function MusicSelectionScreen() {
         (removed: readonly MusicItem[]) => applyRemoved(removed.map(mediaKey)),
         [applyRemoved],
     );
-    const actions = useBatchActions(source, onRemoved);
+    const actions = useBatchActions(source, onRemoved, applyOrder, () => items);
 
     // 投影：曲名 + 「歌手 - 专辑」（缺歌手回退未知歌手）+ 音源平台标签
     const getItemContent = useCallback(

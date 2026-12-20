@@ -15,6 +15,7 @@ import {
     backup,
     classifyBackupFailure,
     describeBackupFailure,
+    normalizeWebdavUrl,
     type BackupFailureKind,
 } from '@/core/backup';
 import { config } from '@/core/config';
@@ -82,7 +83,7 @@ function WebdavConnectionPanelView({ close }: OverlayProps<void, true>) {
     // 不然探测会一直挂到预算到点，而结论已经没人看了
     useEffect(() => () => testAbort.current?.abort(), []);
 
-    const trimmedUrl = url.trim();
+    const trimmedUrl = normalizeWebdavUrl(url.trim());
     const canSave = httpHostOf(trimmedUrl) !== undefined;
     const insecure = /^http:\/\//i.test(trimmedUrl);
 
@@ -157,6 +158,9 @@ function WebdavConnectionPanelView({ close }: OverlayProps<void, true>) {
                     keyboardType="url"
                     disabled={testing}
                 />
+                <Text size="sm" color="textSecondary">
+                    坚果云请填完整地址 https://dav.jianguoyun.com/dav，不要只填域名；路径留空即可。
+                </Text>
                 {insecure ? (
                     <Text
                         size="sm"

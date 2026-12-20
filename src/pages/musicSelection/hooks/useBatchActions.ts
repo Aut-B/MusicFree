@@ -2,6 +2,7 @@ import { showToast } from '@/components/overlay';
 import { download, isDownloadSupported } from '@/core/download';
 import { player } from '@/core/player';
 import { useT } from '@/i18n';
+import { mediaKey } from '@/utils/media';
 import { showAddToPlaylistPanel } from '@/widgets/overlays/AddToPlaylistPanel';
 import { showChangeSourcePanel } from '@/widgets/overlays/ChangeSourcePanel';
 
@@ -16,6 +17,8 @@ import type { MusicItem } from '@/types';
 export function useBatchActions(
     source: MusicSelectionSource,
     onRemoved: (removed: readonly MusicItem[]) => void,
+    applyOrder?: (next: readonly MusicItem[]) => void,
+    getCurrentItems?: () => readonly MusicItem[],
 ): readonly BatchAction[] {
     const t = useT();
     const failed = () =>
@@ -56,6 +59,60 @@ export function useBatchActions(
                 return { disposition: 'stay', applied: false };
             },
         },
+        ...(source.reorder && applyOrder && getCurrentItems
+            ? [
+                  {
+                      icon: 'list-start' as const,
+                      label: t('musicSelection.actions.moveTop'),
+                      execute: async (items: readonly MusicItem[]) => {
+                          const picked = new Set(items.map(mediaKey));
+                          const current = getCurrentItems();
+                          const chosen = current.filter(it =>
+                              picked.has(mediaKey(it)),
+                          );
+                          const rest = current.filter(
+                              it => !picked.has(mediaKey(it)),
+                          );
+                          if (!chosen.length) {
+                              return {
+                                  disposition: 'stay' as const,
+                                  applied: false,
+                              };
+                          }
+                          applyOrder([...chosen, ...rest]);
+                          showToast(`已把 ${chosen.length} 首移到最前`, {
+                              type: 'success',
+                          });
+                          return { disposition: 'stay' as const, applied: true };
+                      },
+                  },
+                  {
+                      icon: 'list-end' as const,
+                      label: t('musicSelection.actions.moveBottom'),
+                      execute: async (items: readonly MusicItem[]) => {
+                          const picked = new Set(items.map(mediaKey));
+                          const current = getCurrentItems();
+                          const chosen = current.filter(it =>
+                              picked.has(mediaKey(it)),
+                          );
+                          const rest = current.filter(
+                              it => !picked.has(mediaKey(it)),
+                          );
+                          if (!chosen.length) {
+                              return {
+                                  disposition: 'stay' as const,
+                                  applied: false,
+                              };
+                          }
+                          applyOrder([...rest, ...chosen]);
+                          showToast(`已把 ${chosen.length} 首移到最后`, {
+                              type: 'success',
+                          });
+                          return { disposition: 'stay' as const, applied: true };
+                      },
+                  },
+              ]
+            : []),
         {
             icon: 'download',
             label: t('common.download'),

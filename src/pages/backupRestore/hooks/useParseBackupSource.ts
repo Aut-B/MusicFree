@@ -57,12 +57,16 @@ export function useParseBackupSource(): (
                 failure === 'timedOut'
                     ? 'backupRestore.restore.timedOut'
                     : 'backupRestore.restore.failed';
+            // 具体原因必须进弹窗：以前 other 只给一句笼统文案，用户根本看不出
+            // 是未配置 WebDAV、密码错、网络超时、文件不存在还是解析失败。
+            const detail = describeBackupFailure(error);
+            const base =
+                failure !== 'timedOut' && failure !== 'other'
+                    ? t(`backupRestore.failure.${failure}`)
+                    : t(`${copy}.message`);
             await showAlertDialog({
                 title: t(`${copy}.title`),
-                message:
-                    failure !== 'timedOut' && failure !== 'other'
-                        ? t(`backupRestore.failure.${failure}`)
-                        : t(`${copy}.message`),
+                message: `${base}\n原因：${detail}`,
             });
         },
         [t],

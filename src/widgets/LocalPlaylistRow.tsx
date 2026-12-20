@@ -12,6 +12,9 @@ import type { LocalPlaylist } from '@/core/playlist';
 interface LocalPlaylistRowProps {
     item: LocalPlaylist;
     onPress?: () => void;
+    onLongPress?: () => void;
+    /** 已置顶：首页排序时置顶在前的视觉标记 */
+    pinned?: boolean;
     /** 已包含要添加的歌（添加到歌单面板）：右侧打勾、整行置灰，仍可点（由调用方提示） */
     added?: boolean;
 }
@@ -23,6 +26,8 @@ interface LocalPlaylistRowProps {
 export function LocalPlaylistRow({
     item,
     onPress,
+    onLongPress,
+    pinned = false,
     added = false,
 }: LocalPlaylistRowProps) {
     const t = useT();
@@ -32,7 +37,10 @@ export function LocalPlaylistRow({
     const title = isFavorite
         ? t('media.favoritePlaylist')
         : item.title.trim() || t('media.unknownTitle');
-    const subtitle = t('media.songCount', { count: item.musicCount });
+    const countText = t('media.songCount', { count: item.musicCount });
+    const subtitle = pinned
+        ? `${t('home.playlists.pinned')} · ${countText}`
+        : countText;
     const addedLabel = added
         ? `，${t('addToPlaylistPanel.alreadyInLabel')}`
         : '';
@@ -41,6 +49,7 @@ export function LocalPlaylistRow({
         <View style={added ? { opacity: opacity.disabled } : undefined}>
             <ListItem
                 onPress={onPress}
+                onLongPress={onLongPress}
                 accessibilityLabel={`${title}，${subtitle}${addedLabel}`}
                 leading={
                     <MediaCover

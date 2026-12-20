@@ -37,6 +37,10 @@ export enum PlaylistMusicSortMode {
     AddedAt = 'addedAt',
     /** 按加入时间降序（最近加入在前） */
     AddedAtDesc = 'addedAtDesc',
+    /** 按时长升序（从短到长，Spotify 的 Duration） */
+    Duration = 'duration',
+    /** 按时长降序（从长到短） */
+    DurationDesc = 'durationDesc',
 }
 
 /**
@@ -56,6 +60,8 @@ export const CONFIG_SORT_MODE: Record<
     [PlaylistMusicSortMode.AlbumDesc]: PlaylistMusicSortMode.AlbumDesc,
     [PlaylistMusicSortMode.AddedAt]: PlaylistMusicSortMode.AddedAt,
     [PlaylistMusicSortMode.AddedAtDesc]: PlaylistMusicSortMode.AddedAtDesc,
+    [PlaylistMusicSortMode.Duration]: PlaylistMusicSortMode.Duration,
+    [PlaylistMusicSortMode.DurationDesc]: PlaylistMusicSortMode.DurationDesc,
 };
 
 /** Local playlist 的公共只读模型，与允许插件扩展字段的 PlaylistItemBase 隔离 */

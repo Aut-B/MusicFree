@@ -558,3 +558,28 @@ describe('musicList 惰性计算与记忆化', () => {
         expect(titleReads).toBe(afterFirst);
     });
 });
+
+describe('Duration sort', () => {
+    const entries = [
+        entry(music('a', { duration: 300 }), 100, 0),
+        entry(music('b', { duration: 100 }), 200, 0),
+        entry(music('c', { duration: 200 }), 300, 0),
+    ];
+
+    it('Duration 从短到长', () => {
+        expect(
+            ids(MusicCollection.from(entries, PlaylistMusicSortMode.Duration)),
+        ).toEqual(['b', 'c', 'a']);
+    });
+
+    it('DurationDesc 从长到短', () => {
+        expect(
+            ids(
+                MusicCollection.from(
+                    entries,
+                    PlaylistMusicSortMode.DurationDesc,
+                ),
+            ),
+        ).toEqual(['a', 'c', 'b']);
+    });
+});

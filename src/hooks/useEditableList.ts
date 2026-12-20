@@ -20,6 +20,8 @@ export interface EditableList<T> {
     canReorder: boolean;
     /** 拖拽落定：乐观整序 + 即时落库，失败回滚并提示 */
     moveItem: (event: ReorderEvent) => void;
+    /** 批量整序（批量置顶/置底）：同拖拽的乐观整序 + 即时落库 */
+    applyOrder: (next: readonly T[]) => void;
     /** 已在来源侧移除后，同步移出本地快照 */
     applyRemoved: (removedKeys: readonly string[]) => void;
     /** 首屏加载失败时重试 */
@@ -113,6 +115,30 @@ export function useEditableList<T>(
         [source, keyOf, onWriteFailed],
     );
 
+    // 批量整序：同拖拽的乐观整序 + 即时落库；失败回滚并提示
+    const applyOrder = useCallback(
+        (next: readonly T[]) => {
+            const commit = source.reorder;
+            if (!commit) {
+                return;
+            }
+            const seq = ++seqRef.current;
+            setItems(next);
+            commit(next)
+                .then(() => {
+                    committedRef.current = next;
+                })
+                .catch(() => {
+                    if (seq !== seqRef.current) {
+                        return;
+                    }
+                    setItems(committedRef.current);
+                    onWriteFailed();
+                });
+        },
+        [source, onWriteFailed],
+    );
+
     // 移除已由来源落地（含确认），此处只同步本地快照
     // UI 与落库基线各自过滤：committed 不能吞下尚未成功的乐观顺序
     const applyRemoved = useCallback(
@@ -135,6 +161,7 @@ export function useEditableList<T>(
         items,
         canReorder: source.reorder != null,
         moveItem,
+        applyOrder,
         applyRemoved,
         retry,
     };

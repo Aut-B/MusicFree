@@ -1648,6 +1648,14 @@ export {
     useStarredPlaylists,
 } from './hooks';
 export {
+    getPinnedPlaylistIds,
+    isPlaylistPinned,
+    setPlaylistPinned,
+    sortPlaylistsPinnedFirst,
+    subscribePlaylistPins,
+    usePinnedPlaylistIds,
+} from './pins';
+export {
     FAVORITE_PLAYLIST_ID,
     LOCAL_PLAYLIST_DESCRIPTION_MAX_LENGTH,
     LOCAL_PLAYLIST_TITLE_MAX_LENGTH,

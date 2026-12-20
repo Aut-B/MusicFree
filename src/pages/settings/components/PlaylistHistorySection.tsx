@@ -21,6 +21,8 @@ const SORT_CHOICES: readonly ConfigSchema['playlist.defaultMusicSortMode'][] = [
     'albumDesc',
     'addedAt',
     'addedAtDesc',
+    'duration',
+    'durationDesc',
 ];
 
 /** 最近播放的保留条数档位；值域见 configRules['basic.maxHistoryLen'] */

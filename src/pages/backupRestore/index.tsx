@@ -31,7 +31,8 @@ import { useRestoreBackup } from './hooks/useRestoreBackup';
 import { pickTextFile } from '@/infra/documentPicker';
 import { importKumoneBackup, repairKumoneImportedPlatforms } from '@/core/playlist/importKumoneBackup';
 import { createClient } from 'webdav';
-import { backup } from '@/core/backup';
+import { backup, normalizeWebdavUrl } from '@/core/backup';
+import { pluginManager } from '@/core/plugin';
 import { showAlertDialog } from '@/widgets/overlays/AlertDialog';
 import {
     backupCancellableAtom,
@@ -46,6 +47,45 @@ const BUSY_LABEL_KEYS: Record<BackupOp, PlainKey> = {
     reading: 'backupRestore.restore.reading',
     restoring: 'backupRestore.restore.restoring',
 };
+
+/** 车机无 VPN：raw.githubusercontent 的插件地址换到国内可直达的 gitee 镜像 */
+function domesticPluginUrl(srcUrl: string): string {
+    const u = srcUrl.trim();
+    const m = u.match(
+        /^https?:\/\/raw\.githubusercontent\.com\/maotoumao\/MusicFreePlugins\/(.+)$/i,
+    );
+    if (m) {
+        return `https://gitee.com/maotoumao/MusicFreePlugins/raw/${m[1]}`;
+    }
+    return u;
+}
+
+/** 在线导入 kumone 备份后：备份里给了 srcUrl 的缺插件，走在线安装（逐个别，失败只记名） */
+async function syncMissingPluginsOnline(
+    missing: readonly { platform: string; srcUrl?: string }[],
+): Promise<{ ok: number; failed: string[] }> {
+    let ok = 0;
+    const failed: string[] = [];
+    for (const m of missing) {
+        if (!m.srcUrl) {
+            failed.push(`${m.platform}（无地址）`);
+            continue;
+        }
+        try {
+            const results = await pluginManager.installFromUrl(
+                domesticPluginUrl(m.srcUrl),
+            );
+            if (results.some(r => r.ok)) {
+                ok += 1;
+            } else {
+                failed.push(m.platform);
+            }
+        } catch {
+            failed.push(m.platform);
+        }
+    }
+    return { ok, failed };
+}
 
 /** 恢复来源清单：顺序即入口排列顺序 */
 const RESTORE_SOURCES: readonly {
@@ -75,7 +115,8 @@ export default function BackupRestoreScreen() {
     const cancellable = useAtomValue(backupCancellableAtom);
     // 只拿主机名：地址可能内嵌凭据或查询令牌，不能原样常驻在列表里
     const webdavHost = httpHostOf(useConfig('webdav.url') ?? '');
-  const webdavUrlFull = useConfig('webdav.url') ?? '';
+  // 与 core/backup 的 #webdavCredentials 同口径：旧配置只填域名时也要补 /dav（坚果云否则 410）
+  const webdavUrlFull = normalizeWebdavUrl(useConfig('webdav.url') ?? '');
   const webdavUser = useConfig('webdav.username') ?? '';
   const webdavPass = useConfig('webdav.password') ?? '';
 
@@ -226,16 +267,21 @@ export default function BackupRestoreScreen() {
       username: webdavUser,
       password: webdavPass,
     });
+    // 在线导入也要有超时：webdav 库默认不设超时，服务器不回包会永久悬着
+    const listAbort = new AbortController();
+    const listTimer = setTimeout(() => listAbort.abort(), 30_000);
     let items: any[] = [];
     try {
-      items = (await client.getDirectoryContents('/MusicFree')) as any[];
+      items = (await client.getDirectoryContents('/MusicFree', { signal: listAbort.signal })) as any[];
     } catch {
       try {
-        items = (await client.getDirectoryContents('/')) as any[];
+        items = (await client.getDirectoryContents('/', { signal: listAbort.signal })) as any[];
       } catch (e: any) {
         showToast(`列目录失败：${e?.message ?? e}`, { type: 'error' });
         return;
       }
+    } finally {
+      clearTimeout(listTimer);
     }
     const files = items.filter(
       i => i?.type === 'file' && /\.json$/i.test(i.basename ?? i.filename ?? ''),
@@ -251,12 +297,26 @@ export default function BackupRestoreScreen() {
         onPress: () => {
           (async () => {
             try {
-              const text = await client.getFileContents(f.filename, {
-                format: 'text',
-              });
-              const result = await importKumoneBackup(
-                typeof text === 'string' ? text : String(text),
-              );
+              const fileAbort = new AbortController();
+              const fileTimer = setTimeout(() => fileAbort.abort(), 30_000);
+              let text: any;
+              try {
+                text = await client.getFileContents(f.filename, {
+                  format: 'text',
+                  signal: fileAbort.signal,
+                });
+              } finally {
+                clearTimeout(fileTimer);
+              }
+              const textStr = typeof text === 'string' ? text : String(text);
+              // MusicFree 备份（含插件/订阅段）：走标准恢复流程，插件也会一起同步
+              const musicfree = backup.parseBackup(textStr);
+              if (musicfree.ok) {
+                const decision = await showRestoreConfirmPanel({ parsed: musicfree });
+                if (decision) await restore(musicfree, decision);
+                return;
+              }
+              const result = await importKumoneBackup(textStr);
               const skipParts = Object.entries(result.skipped.reasons)
                 .map(([r, n]) => `${r}:${n}`)
                 .join('，');
@@ -265,6 +325,20 @@ export default function BackupRestoreScreen() {
                   (result.skipped.total > 0 ? `；跳过${result.skipped.total}（${skipParts}）` : ''),
                 { type: 'success' },
               );
+              if (result.missingPlugins.length) {
+                const installable = result.missingPlugins.filter(m => m.srcUrl);
+                if (installable.length) {
+                  showToast(`发现 ${installable.length} 个缺插件，开始在线同步…`, {
+                    type: 'info',
+                  });
+                  const sync = await syncMissingPluginsOnline(installable);
+                  showToast(
+                    `插件同步：成功 ${sync.ok}/${installable.length}` +
+                      (sync.failed.length ? `，失败 ${sync.failed.join('、')}` : ''),
+                    { type: sync.ok > 0 ? 'success' : 'error' },
+                  );
+                }
+              }
             } catch (e: any) {
               showToast(`在线导入失败：${e?.message ?? e}`, { type: 'error' });
             }
@@ -454,7 +528,7 @@ const pickSource = () => {
             title={<Text>在线选择备份文件导入</Text>}
             subtitle={
               <Text size="sm" color="textSecondary">
-                连 WebDAV 后列出远端目录里的 .json，直接在线读取导入，不用先下载
+                连 WebDAV 后列出远端目录里的 .json，直接在线读取导入，不用先下载（MusicFree 备份的插件/订阅一起同步）
               </Text>
             }
             onPress={() => {

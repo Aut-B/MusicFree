@@ -13,9 +13,24 @@ import { firstNonBlank } from '@/utils/text';
 import type { AlbumItemBase, ArtistItem, PlaylistItemBase } from '@/types';
 
 type MediaRowProps =
-    | { type: 'album'; item: AlbumItemBase; onPress: () => void }
-    | { type: 'artist'; item: ArtistItem; onPress: () => void }
-    | { type: 'playlist'; item: PlaylistItemBase; onPress: () => void };
+    | {
+          type: 'album';
+          item: AlbumItemBase;
+          onPress: () => void;
+          onLongPress?: () => void;
+      }
+    | {
+          type: 'artist';
+          item: ArtistItem;
+          onPress: () => void;
+          onLongPress?: () => void;
+      }
+    | {
+          type: 'playlist';
+          item: PlaylistItemBase;
+          onPress: () => void;
+          onLongPress?: () => void;
+      };
 
 /** 类型 → a11y 前缀文案 key（媒体类型词汇既有） */
 const TYPE_LABEL_KEY = {
@@ -30,7 +45,7 @@ const TYPE_LABEL_KEY = {
  * 不 player-aware、不 import core；点击行为由调用方经 onPress 注入
  */
 export function MediaRow(props: MediaRowProps) {
-    const { type, onPress } = props;
+    const { type, onPress, onLongPress } = props;
     const t = useT();
 
     // 曲数同样来自插件：只认有限数字
@@ -108,6 +123,7 @@ export function MediaRow(props: MediaRowProps) {
             }
             accessibilityLabel={a11yLabel}
             onPress={onPress}
+            onLongPress={onLongPress}
         />
     );
 }

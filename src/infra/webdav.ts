@@ -58,7 +58,7 @@ export class WebdavRequestError extends Error {
  * 元数据请求（PROPFIND / MKCOL / MOVE / DELETE）的超时预算（ms）
  * 这些请求只换几百字节，等 20s 还没回包就不是慢，是不会回了
  */
-const METADATA_TIMEOUT_MS = 20_000;
+const METADATA_TIMEOUT_MS = 30_000;
 
 /** 传输请求的固定余量（ms）：握手、鉴权重试与服务端落盘都算在这里 */
 const TRANSFER_TIMEOUT_BASE_MS = 20_000;

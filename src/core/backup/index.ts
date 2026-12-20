@@ -57,6 +57,23 @@ const MAX_INTEROP_MUSIC_ITEMS = 100_000;
 const URL_DOWNLOAD_TIMEOUT_MS = 20_000 + MAX_INTEROP_FILE_BYTES / 16;
 
 /** WebDAV 远端固定位置：协议为保跨端互通而约定，不可按设备改 */
+/**
+ * 坚果云的 WebDAV 根是 https://dav.jianguoyun.com/dav，不是域名根。
+ * 只填域名时 PROPFIND 会打到 /MusicFree 并收到 410 Gone。
+ * 这里统一补 /dav，设置页也用同一函数做保存前规范化。
+ */
+export function normalizeWebdavUrl(raw: string): string {
+    let trimmed = raw.trim().replace(/\/+$/, '');
+    // 用户常说「只填域名」：没写协议就补 https://（否则 httpHostOf 判非法、保存按钮都点不了）
+    if (trimmed.length > 0 && !/^https?:\/\//i.test(trimmed)) {
+        trimmed = `https://${trimmed}`;
+    }
+    if (/^https?:\/\/dav\.jianguoyun\.com$/i.test(trimmed)) {
+        return `${trimmed}/dav`;
+    }
+    return trimmed;
+}
+
 const WEBDAV_DIR = '/MusicFree';
 const WEBDAV_BACKUP_PATH = `${WEBDAV_DIR}/MusicFreeBackup.json`;
 
@@ -158,9 +175,13 @@ function describeBackupFailure(error: unknown): string {
         }
     }
     const kind = classifyBackupFailure(error);
-    return error instanceof TypeError
-        ? `${kind}: network or transport error`
-        : kind;
+    // 笼统的 other 不能再只显示一个词：把异常原文带出去，用户重试时一眼看出
+    // 是未配置 WebDAV、密码错、网络超时、文件不存在还是解析失败。
+    const text = error instanceof Error ? error.message.trim() : '';
+    if (error instanceof TypeError) {
+        return `${kind}: network or transport error${text ? ` (${text.slice(0, 160)})` : ''}`;
+    }
+    return text && kind === 'other' ? `${kind}: ${text.slice(0, 160)}` : kind;
 }
 
 /** 统计信封内的曲目数，用于互通保证区间的曲目维度 */
@@ -404,7 +425,11 @@ export class Backup implements IBackup {
     async parseBackupFromWebdav(
         options?: AbortOptions,
     ): Promise<ParseBackupSourceResult> {
-        const store = createWebdavStore(this.#webdavCredentials(), options);
+        const credentials = this.#webdavCredentials();
+        if (!credentials.username || !credentials.password) {
+            throw new Error('尚未配置 WebDAV 账号或应用密码（坚果云要填应用密码，不是登录密码）');
+        }
+        const store = createWebdavStore(credentials, options);
         const sizeBytes = await store.getFileSize(WEBDAV_BACKUP_PATH);
         if (sizeBytes > MAX_INTEROP_FILE_BYTES) {
             return { ok: false, reason: 'tooLarge', sizeBytes };
@@ -589,8 +614,9 @@ export class Backup implements IBackup {
 
     /** 每次操作取一份连接凭据快照；地址未配置时拒绝操作 */
     #webdavCredentials(): WebdavCredentials {
-        const url = this.#config.get('webdav.url');
-        if (url === undefined || url.length === 0) {
+        const urlValue = this.#config.get('webdav.url');
+        const url = urlValue ? normalizeWebdavUrl(urlValue) : '';
+        if (!url) {
             throw new Error('尚未配置 WebDAV 服务器地址');
         }
         return {

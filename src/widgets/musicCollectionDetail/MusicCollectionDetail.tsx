@@ -205,6 +205,11 @@ export function MusicCollectionDetail({ source }: MusicCollectionDetailProps) {
                       onPress: openMultiSelect,
                   },
                   {
+                      icon: 'refresh-cw' as const,
+                      label: t('musicCollectionDetail.batchChangeSource'),
+                      onPress: openMultiSelect,
+                  },
+                  {
                       icon: 'folder-plus' as const,
                       label: t('musicCollectionDetail.addToPlaylist'),
                       onPress: addAll,

@@ -96,17 +96,22 @@ export async function resolveBilibiliSource(
         return { reason: `B站 playurl 返回 code=${p.code} msg=${p.message ?? '无'}` };
     }
     const dash = p.data?.dash;
-    if (!dash || !Array.isArray(dash.audio) || !dash.audio.length) {
-        return { reason: 'B站 playurl 没有 dash 音频' };
+    let url: string | undefined;
+    let via = 'dash';
+    if (dash && Array.isArray(dash.audio) && dash.audio.length) {
+        // 选带宽最大的音频
+        const audio = dash.audio.slice().sort((a, b) => Number(b.bandwidth ?? 0) - Number(a.bandwidth ?? 0))[0];
+        url = audio?.baseUrl || audio?.base_url;
+    } else if (Array.isArray(p.data?.durl) && p.data.durl.length) {
+        // 2026-12 实测：fnval=16&platform=html5 不再返回 dash.audio，改回 durl（mp4，含音轨）
+        url = p.data.durl[0]?.url;
+        via = 'durl';
     }
-    // 选带宽最大的音频
-    const audio = dash.audio.slice().sort((a, b) => Number(b.bandwidth ?? 0) - Number(a.bandwidth ?? 0))[0];
-    const url = audio?.baseUrl || audio?.base_url;
     if (!url) {
-        return { reason: 'B站 dash 音频没有可用地址' };
+        return { reason: 'B站 playurl 没有可用音频地址（无 dash.audio 也无 durl）' };
     }
     return {
-        reason: `B站直取成功（BV=${bvid} cid=${cid}）`,
+        reason: `B站直取成功（BV=${bvid} cid=${cid} ${via}）`,
         source: {
             url,
             headers: {

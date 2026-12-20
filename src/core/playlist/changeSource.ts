@@ -210,7 +210,7 @@ export async function tryAutoSourceFallback(item: MusicItem): Promise<AutoFallba
         .getOrder()
         .filter(p => p !== item.platform && platformFamily(p) === family);
     if (!candidates.length) {
-        details.push(`同族插件只有「${item.platform}」，没有可换目标`);
+        details.push(`同族插件只有「${item.platform}」，没有其它同族可换目标；该条已由它直接取源失败（id=${item.id}）`);
     }
     for (const platform of candidates) {
         const p = pluginManager.getByPlatform(platform);

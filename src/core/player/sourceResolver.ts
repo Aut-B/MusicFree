@@ -351,12 +351,14 @@ export class SourceResolver {
         opts: ResolveOptions,
         deadline: number,
     ): Promise<Candidate | null> {
-        // 0. MusicItem 自带内嵌音源优先：播放失败兜底把验证过的直链写进 item.source
-        //    （如 B站 durl）。插件即便还能返回 URL 也常是坏的（风控/无权限），
-        //    若让它先返回，刚写回的兜底源永远轮不到 → 依旧播不了。
-        const embedded = this.#tryEmbedded(item, quality);
-        if (embedded) {
-            return embedded;
+        // 0. 只让「兜底写回的结构化源」优先（item.source[q]，如 B站直取的 durl）。
+        //    不能把整条 #tryEmbedded（含导入条目自带的 item.url）都顶到插件前面：
+        //    400908 的回归就是这么来的 —— kumone 导出的收藏条目里带的 url 是导出当时抓的
+        //    签名直链，早已过期；插件本来能拿到新鲜地址，却被这条过期地址抢先，
+        //    ExoPlayer 加载失败（ERROR position=0）。导入自带的直链只能当插件失败后的最后兜底。
+        const backfilled = this.#tryBackfilled(item, quality);
+        if (backfilled) {
+            return backfilled;
         }
         // 1. 有效解析插件：配了替代源（且它能解析）就换成它喂同一 item，否则本插件（parser-swap，对齐 legacy）
         const parser = this.#plugins.pickSourcePlugin(item);
@@ -370,6 +372,12 @@ export class SourceResolver {
             if (r) {
                 return r;
             }
+        }
+        // 2. MusicItem 自带内嵌音源 / 直链兜底（item.source[q] 上面已试过；这里是
+        //    qualities[q].url、item.url 这些导入/历史数据，优先级必须低于插件）
+        const embedded = this.#tryEmbedded(item, quality);
+        if (embedded) {
+            return embedded;
         }
         // 3. 相似歌兜底：跨启用插件模糊搜索换一首能播的（仅播放 + 配置开启）
         if (
@@ -478,7 +486,32 @@ export class SourceResolver {
         return { kind: 'error' };
     }
 
-    /** MusicItem 自带的内嵌音源（item.source[q]）或直链（item.url）兜底 */
+    /**
+     * 兜底写回的结构化内嵌源（item.source[q]，如 B站直取的 durl）：这是程序自己刚取到
+     * 并写回的源，可以让它先于插件尝试。
+     * 注意别把 item.url / qualities[q].url 也算进来 —— 那些是导入/历史数据（kumone 导出的
+     * 收藏条目自带导出当时的签名直链，约两小时就过期），必须排在插件之后。
+     */
+    #tryBackfilled(item: MusicItem, quality: QualityKey): Candidate | null {
+        const direction = this.#config.get('basic.playQualityOrder') ?? 'asc';
+        for (const q of getQualityFallbackOrder(quality, direction)) {
+            const embed = item.source?.[q];
+            const embedSource = embed ? buildAudioSource(embed) : null;
+            if (embed && embedSource) {
+                return {
+                    resolved: {
+                        source: embedSource,
+                        streamType: detectStreamType(embedSource.url),
+                        quality: embed.quality ?? q,
+                    },
+                    maxAge: embed.maxAge,
+                };
+            }
+        }
+        return null;
+    }
+
+    /** MusicItem 自带的内嵌音源（item.source[q]）或直链（item.url）兜底（插件失败后才走） */
     #tryEmbedded(item: MusicItem, quality: QualityKey): Candidate | null {
         const direction = this.#config.get('basic.playQualityOrder') ?? 'asc';
         for (const q of getQualityFallbackOrder(quality, direction)) {

@@ -137,7 +137,11 @@ export async function bootstrap(): Promise<void> {
                     });
                 }
                 if (fallback.next) {
-                    await persistChanges(new Map([[key, fallback.next]]));
+                    try {
+                        await persistChanges(new Map([[key, fallback.next]]));
+                    } catch {
+                        // 落库失败不该挡住立刻播放兜底源
+                    }
                     try {
                         await player.removeFromQueue(error.item);
                     } catch {}

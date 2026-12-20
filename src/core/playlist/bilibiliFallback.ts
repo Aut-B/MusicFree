@@ -22,11 +22,8 @@ function bvidOf(item: MusicItem): string | undefined {
         if (typeof c === 'string' && /^BV[0-9A-Za-z]{8,10}$/.test(c)) {
             return c;
         }
-        if (typeof c === 'string' && c.length >= 8) {
-            // 只认形如 BV 的；其它不猜
-            return undefined;
-        }
     }
+    // 只认形如 BV 的；其它不猜（但要把所有候选都看过，别在 item.id 不是 BV 时就提前放弃 bvid）
     return undefined;
 }
 

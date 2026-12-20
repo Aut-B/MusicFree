@@ -351,6 +351,13 @@ export class SourceResolver {
         opts: ResolveOptions,
         deadline: number,
     ): Promise<Candidate | null> {
+        // 0. MusicItem 自带内嵌音源优先：播放失败兜底把验证过的直链写进 item.source
+        //    （如 B站 durl）。插件即便还能返回 URL 也常是坏的（风控/无权限），
+        //    若让它先返回，刚写回的兜底源永远轮不到 → 依旧播不了。
+        const embedded = this.#tryEmbedded(item, quality);
+        if (embedded) {
+            return embedded;
+        }
         // 1. 有效解析插件：配了替代源（且它能解析）就换成它喂同一 item，否则本插件（parser-swap，对齐 legacy）
         const parser = this.#plugins.pickSourcePlugin(item);
         if (parser) {
@@ -363,11 +370,6 @@ export class SourceResolver {
             if (r) {
                 return r;
             }
-        }
-        // 2. MusicItem 自带内嵌音源 / 直链兜底
-        const embedded = this.#tryEmbedded(item, quality);
-        if (embedded) {
-            return embedded;
         }
         // 3. 相似歌兜底：跨启用插件模糊搜索换一首能播的（仅播放 + 配置开启）
         if (

@@ -100,13 +100,35 @@ async function mapWithLimit<T, R>(
     return out;
 }
 
+/**
+ * changes 的 key 是 `${platform}\u0001${id}`（changeMusicSource 与 bootstrap 兜底都这么写）；
+ * 老代码误用 JSON.parse 解析它 → 恒抛 SyntaxError → 整个 persistChanges reject，
+ * 调用方（播放失败兜底）的 await 被吞掉后 player.play 永远不执行。这里两种格式都兼容。
+ */
+function parseChangeKey(key: string): { platform: string; id: string } | null {
+    if (key.startsWith('{')) {
+        try {
+            const o = JSON.parse(key) as { platform?: unknown; id?: unknown };
+            if (o && typeof o.platform === 'string' && typeof o.id === 'string') {
+                return { platform: o.platform, id: o.id };
+            }
+        } catch {
+            // fall through
+        }
+    }
+    const i = key.indexOf('\u0001');
+    if (i > 0) return { platform: key.slice(0, i), id: key.slice(i + 1) };
+    return null;
+}
+
 /** 把换源结果写回所有含这首歌的本地歌单（同一首可在多个歌单/我喜欢里） */
 export async function persistChanges(changes: ReadonlyMap<string, MusicItem>): Promise<void> {
     if (!changes.size) return;
     const ids = new Set<string>();
     for (const oldId of changes.keys()) {
         // ref 用旧条目的身份：换源前它还在歌单里
-        const old = JSON.parse(oldId) as { platform: string; id: string };
+        const old = parseChangeKey(oldId);
+        if (!old) continue;
         try {
             (await playlist.getPlaylistIdsContaining(old)).forEach(id => ids.add(id));
         } catch {

@@ -91,7 +91,7 @@ static def getVersion() {
 }
 
 def appVersion = getVersion()
-def appVersionCode = 400910
+def appVersionCode = 400912
 
 android {
     ndkVersion rootProject.ext.ndkVersion

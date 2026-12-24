@@ -19,7 +19,7 @@ import { sessionLyric } from '@/core/sessionLyric';
 import { sleepTimer } from '@/core/sleepTimer';
 import { t } from '@/i18n';
 import { isLocalPlatform } from '@/utils/media';
-import { exists, mkdir, writeFile } from '@dr.pogodin/react-native-fs';
+import { exists, mkdir, readFile, writeFile } from '@dr.pogodin/react-native-fs';
 import { NETEASE_PLUGIN_SOURCE } from '@/core/plugin/builtinNeteaseSource';
 import { DOUYIN_PLUGIN_SOURCE } from '@/core/plugin/builtinDouyinSource';
 import { basePath } from '@/infra/paths';
@@ -56,6 +56,30 @@ const PLAYBACK_ERROR_TOAST: Partial<Record<PlayerErrorCode, PlainKey>> = {
     // 拉源失败 sourceUnavailable：在线平台暂不提示（渠道仍上报，待合适 UI 再定）；本地平台见 subscribeError
 };
 
+/** 从内置插件源码解析版本号：优先首行 `// builtin-version: x.y.z` 标记，回退 `version: 'x.y.z'` 字段 */
+function parseBuiltinPluginVersion(source: string): number[] | null {
+    const m =
+        source.match(/builtin-version:\s*([0-9]+(?:\.[0-9]+)*)/) ??
+        source.match(/\bversion:\s*['"]([0-9]+(?:\.[0-9]+)*)['"]/);
+    if (!m) {
+        return null;
+    }
+    return m[1].split('.').map(n => Number(n));
+}
+
+/** a 是否比 b 新（缺位按 0 比较） */
+function isNewerVersion(a: number[], b: number[]): boolean {
+    const len = Math.max(a.length, b.length);
+    for (let i = 0; i < len; i++) {
+        const x = a[i] ?? 0;
+        const y = b[i] ?? 0;
+        if (x !== y) {
+            return x > y;
+        }
+    }
+    return false;
+}
+
 /** 启动首步：由 index.js 调；同步装配 + 异步启动，不 await 于渲染 */
 /** 内置网易云插件：首次启动把 app 资产里的插件 JS 拷进 plugins/，随后 pluginManager.setup 会像普通插件加载（车机不挂 VPN 也能用）。 */
 async function seedBuiltinPlugins(): Promise<void> {
@@ -74,7 +98,27 @@ async function seedBuiltinPlugins(): Promise<void> {
             await writeFile(dest, NETEASE_PLUGIN_SOURCE, 'utf8');
         }
         const douyinDest = `${dir}/douyin-plugin.js`;
-        if (!(await exists(douyinDest))) {
+        // 内置抖音插件随包升级：老用户覆盖装后旧文件仍在，只在不存在时写会永远停在旧版本
+        // （400913 实测：不卸载插件就停在 0.2.2）。按版本号比较：内置更高才覆盖写；
+        // 读不到 / 解析不出版本按保守覆盖处理；已相同或更高则跳过。
+        let shouldWriteDouyin = true;
+        if (await exists(douyinDest)) {
+            try {
+                const installedSource = await readFile(douyinDest, 'utf8');
+                const installedVer = parseBuiltinPluginVersion(installedSource);
+                const builtinVer = parseBuiltinPluginVersion(DOUYIN_PLUGIN_SOURCE);
+                if (
+                    installedVer &&
+                    builtinVer &&
+                    !isNewerVersion(builtinVer, installedVer)
+                ) {
+                    shouldWriteDouyin = false;
+                }
+            } catch {
+                shouldWriteDouyin = true;
+            }
+        }
+        if (shouldWriteDouyin) {
             await writeFile(douyinDest, DOUYIN_PLUGIN_SOURCE, 'utf8');
         }
     } catch {

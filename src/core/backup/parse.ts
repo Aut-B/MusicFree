@@ -474,6 +474,13 @@ function parseLegacyMobile(obj: Record<string, unknown>): ParseBackupResult {
             sections.plugins = plugins;
         }
     }
+    // legacy 备份也可能带顶层 starredPlaylists（旧版未读，恢复时显示「未选择此项」）
+    const starred = normalizeStarredPlaylists(obj.starredPlaylists);
+    if (starred) {
+        sections.starredPlaylists = starred.playlists;
+        invalidEntries.starredPlaylists = starred.invalid;
+        invalidEntries.starredMusic = starred.invalidMusic;
+    }
     return {
         ok: true,
         formatVariant: 'legacyMobile',

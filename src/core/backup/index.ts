@@ -15,6 +15,7 @@ import {
 import { LOCAL_MEDIA_PLATFORM, uriToLocalPath } from '@/utils/media';
 import { utf8ByteLength } from '@/utils/text';
 import { looksLikeHttpUrl } from '@/utils/url';
+import { parseKumoneBackupText } from '@/core/playlist/importKumoneBackup';
 
 import { parseBackupText } from './parse';
 import {
@@ -76,6 +77,14 @@ export function normalizeWebdavUrl(raw: string): string {
 
 const WEBDAV_DIR = '/MusicFree';
 const WEBDAV_BACKUP_PATH = `${WEBDAV_DIR}/MusicFreeBackup.json`;
+
+/**
+ * 解析备份文本：Kumone 备份（顶层 musicSheets + plugins、歌单无 id）先映射成 MusicFree 备份段，
+ * 映射成功直接走恢复链路；其余交回常规 parseBackupText
+ */
+function parseBackupAny(text: string): ParseBackupResult {
+    return parseKumoneBackupText(text) ?? parseBackupText(text);
+}
 
 /** 待上传的备份超出本端可读上限；上传前就拒绝，远端上一份保持不动 */
 class BackupTooLargeError extends Error {
@@ -335,7 +344,7 @@ export class Backup implements IBackup {
     }
 
     parseBackup(text: string): ParseBackupResult {
-        return parseBackupText(text);
+        return parseBackupAny(text);
     }
 
     async parseBackupFile(
@@ -357,7 +366,7 @@ export class Backup implements IBackup {
             }
             throw error;
         }
-        return parseBackupText(text);
+        return parseBackupAny(text);
     }
 
     async exportBackupToDownloads(
@@ -453,7 +462,7 @@ export class Backup implements IBackup {
                 sizeBytes: actualBytes,
             };
         }
-        return parseBackupText(text);
+        return parseBackupAny(text);
     }
 
     async parseBackupFromUrl(
@@ -580,7 +589,7 @@ export class Backup implements IBackup {
                                       reason: 'tooLarge',
                                       sizeBytes: actualBytes,
                                   }
-                                : parseBackupText(request.responseText),
+                                : parseBackupAny(request.responseText),
                         ),
                     );
                 };

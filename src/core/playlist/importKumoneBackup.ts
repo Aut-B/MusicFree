@@ -8,6 +8,10 @@ import type { MusicItem } from '@/types/music';
 import { playlist } from '@/core/playlist';
 import { pluginManager } from '@/core/plugin';
 
+import type { ParseBackupResult } from '@/core/backup/types';
+import type { LocalPlaylistTransferItem } from '@/core/playlist';
+import type { DeepReadonly } from '@/types';
+
 export interface KumoneMissingPlugin {
     /** 报告里展示的平台名（kumone 原值/kind） */
     platform: string;
@@ -409,6 +413,114 @@ export function platformFamily(platform: string): string | undefined {
 /** 已装插件清单（按当前顺序），供取证 Toast / 手动修复入口展示 */
 export function installedPlatformCatalog(): string[] {
     return pluginManager.getOrder();
+}
+
+/** 判断 JSON 对象是否为 Kumone 备份：无 version/format，顶层 musicSheets 的歌单只有 title/name、没有 id */
+function looksLikeKumoneBackupObject(obj: AnyRec): boolean {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+        return false;
+    }
+    if (obj.version !== undefined || obj.format !== undefined) {
+        return false;
+    }
+    if (!Array.isArray(obj.musicSheets)) {
+        return false;
+    }
+    const sheets = obj.musicSheets.filter(
+        (s: unknown) => s && typeof s === 'object' && !Array.isArray(s),
+    );
+    if (sheets.length === 0) {
+        return false;
+    }
+    return sheets.every((s: AnyRec) => typeof s.id !== 'string' || s.id === '');
+}
+
+/**
+ * 把 Kumone 备份（KumoneBackup.json）映射成 MusicFree 备份段（canonical 形状，可直接走恢复链路）。
+ * 非 Kumone 备份返回 null，交回常规 parseBackupText。
+ * 复用本模块的平台族别名映射（platform/kind → 已装插件 platform；douyin/tiktok 取 vid；bilibili 取 bvid…）。
+ */
+export function parseKumoneBackupText(rawText: string): ParseBackupResult | null {
+    let obj: AnyRec;
+    try {
+        obj = JSON.parse(rawText);
+    } catch {
+        return null;
+    }
+    if (!looksLikeKumoneBackupObject(obj)) {
+        return null;
+    }
+    const resolver = buildResolver();
+    const musicSheets: { id: string; title: string; musicList: MusicItem[] }[] = [];
+    let invalidMusic = 0;
+    let idx = 0;
+    for (const sheet of obj.musicSheets) {
+        if (!sheet || typeof sheet !== 'object' || Array.isArray(sheet)) {
+            continue;
+        }
+        idx += 1;
+        const title =
+            (sheet.title ?? sheet.name ?? '未命名歌单').toString().trim() ||
+            '未命名歌单';
+        const list: AnyRec[] = Array.isArray(sheet.musicList)
+            ? sheet.musicList
+            : [];
+        const musicList: MusicItem[] = [];
+        for (const song of list) {
+            const mapped = mapKumoneSong(song, resolver);
+            if (mapped.item) {
+                musicList.push(mapped.item);
+                continue;
+            }
+            // 只有结构缺失（缺 id / 缺标题）算无效条目；缺插件 / 本地曲属预期跳过，
+            // 不计入 invalidEntries（否则 overwrite 模式会因「无效条目」整段拒绝恢复）
+            const reason = mapped.reason ?? 'unknown';
+            if (reason === 'missing-id' || reason === 'missing-title') {
+                invalidMusic += 1;
+            }
+        }
+        musicSheets.push({ id: 'kumone-' + idx, title, musicList });
+    }
+    // plugins: [{ srcUrl, version }] → PluginsTransfer.installed（与 legacy 手机备份同形）
+    const rawPlugins: AnyRec[] = Array.isArray(obj.plugins) ? obj.plugins : [];
+    const installed = rawPlugins
+        .filter(
+            p =>
+                p &&
+                typeof p.srcUrl === 'string' &&
+                /^https?:\/\//i.test(p.srcUrl),
+        )
+        .map(p => ({
+            srcUrl: p.srcUrl as string,
+            ...(typeof p.version === 'string' && p.version
+                ? { version: p.version }
+                : {}),
+            enabled: true,
+        }));
+    return {
+        ok: true,
+        formatVariant: 'kumone',
+        sections: {
+            musicSheets: musicSheets as unknown as readonly DeepReadonly<
+                LocalPlaylistTransferItem
+            >[],
+            ...(installed.length > 0
+                ? {
+                      plugins: {
+                          installed,
+                          subscriptions: [],
+                          alternatives: [],
+                      },
+                  }
+                : {}),
+        },
+        invalidEntries: {
+            playlists: 0,
+            music: invalidMusic,
+            starredPlaylists: 0,
+            starredMusic: 0,
+        },
+    };
 }
 
 /** 把 kumone 原名解析成当前已装插件的 platform；已是已装原名则原样返回；没装对应插件返回 undefined */

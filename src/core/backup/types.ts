@@ -136,6 +136,7 @@ export type BackupFormatVariant =
     | 'v2'
     | 'desktopV1'
     | 'legacyMobile'
+    | 'kumone'
     | 'future';
 
 /**

@@ -672,6 +672,63 @@ export class PluginManager implements IPluginManager, IPluginTransfer {
                 registry.delete(platform);
             }
         }
+        // 引用文件内容被就地改写 → 注册表快照必须刷新
+        // 内置插件随包升级时 bootstrap 直接覆写 plugins/douyin-plugin.js（文件名不变、源码换了），
+        // 注册表里的 hash / supportedMethods / version 仍是旧的：能力过滤（导入单曲 / 导入歌单入口）
+        // 会按旧快照漏掉插件新加的方法，插件管理里显示的版本也停在旧值。
+        // 这里按文件实际内容重新编译并回写注册表（文件名不变，只换元数据）。
+        for (const [platform, record] of registry) {
+            if (!files.has(record.file) || tombstone.has(record.file)) {
+                continue;
+            }
+            // 哈希命名的文件（<sha256>.js）内容变了名字也会变，不在此列；
+            // 只有固定名文件（内置插件 douyin-plugin.js / netease-plugin.js）可能被就地覆写
+            if (/^[0-9a-f]{64}\.js$/.test(record.file)) {
+                continue;
+            }
+            let source: string;
+            try {
+                source = await this.#store.read(record.file);
+            } catch {
+                continue;
+            }
+            const hash = CryptoJS.SHA256(source).toString();
+            if (hash === record.hash) {
+                continue;
+            }
+            let definition: PluginDefinition | undefined;
+            let supportedMethods: string[] | undefined;
+            try {
+                ({ definition, supportedMethods } = compile(
+                    source,
+                    createSandboxEnv(() => ({})),
+                ));
+            } catch {
+                continue;
+            }
+            if (!definition || !supportedMethods) {
+                continue;
+            }
+            // 源码声明的平台变了 → 不按旧平台回写，交给安装路径处理
+            if (definition.platform !== platform) {
+                continue;
+            }
+            const refreshed = this.#buildRecord(
+                record.file,
+                hash,
+                definition,
+                supportedMethods,
+                {
+                    srcUrl: record.srcUrl,
+                    installUrl: record.installUrl,
+                    declaredSrcUrl: record.declaredSrcUrl,
+                    lastFetchedUrl: record.lastFetchedUrl,
+                },
+            );
+            if (this.#persistRecord(platform, refreshed)) {
+                registry.set(platform, refreshed);
+            }
+        }
         const referenced = new Set(
             [...registry.values()].map(record => record.file),
         );

@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -64,6 +66,7 @@
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="musicfree" android:host="app" />
             <data android:scheme="musicfree" android:host="install" />
+            <data android:scheme="musicfree" android:host="effect" />
         </intent-filter>
         <!-- 处理音频文件
              只按 MIME 匹配：filter 未声明 host 时 Android 会忽略全部 path 属性，

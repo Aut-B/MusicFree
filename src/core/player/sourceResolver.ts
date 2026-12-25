@@ -5,6 +5,7 @@ import { URL as WhatwgURL } from 'react-native-url-polyfill';
 import { getNetworkClass, onNetworkClassChange } from '@/infra/network';
 import { delay, TimeoutError, withTimeout } from '@/infra/timer';
 import { StreamType, type AudioSource } from '@/native/audioEngine';
+import { pickLoudness } from '@/utils/loudness';
 import {
     localAnchorToUri,
     isLocalPlatform,
@@ -196,6 +197,8 @@ export interface ResolveOptions {
      * 文件不可用时照常回退 mediaMeta 锚点与联网解析
      */
     preferredLocalPath?: string;
+    /** 本插件给的地址已确认播不了：跳过本插件 / 替代源与内嵌直链，只走相似歌兜底 */
+    similarOnly?: boolean;
 }
 
 /**
@@ -305,6 +308,11 @@ export class SourceResolver {
         return { ok: true, source: resolved };
     }
 
+    /** 设置里是否开启了「播放失败时尝试更换音源」 */
+    similarFallbackEnabled(): boolean {
+        return this.#config.get('basic.tryChangeSourceWhenPlayFail') ?? false;
+    }
+
     /**
      * 流量闸：开关关且当前连接要花流量即拦
      * unknown 一并拦——系统说「判不出来」不等于「不花流量」，赌错就是用户的流量
@@ -356,12 +364,16 @@ export class SourceResolver {
         //    400908 的回归就是这么来的 —— kumone 导出的收藏条目里带的 url 是导出当时抓的
         //    签名直链，早已过期；插件本来能拿到新鲜地址，却被这条过期地址抢先，
         //    ExoPlayer 加载失败（ERROR position=0）。导入自带的直链只能当插件失败后的最后兜底。
-        const backfilled = this.#tryBackfilled(item, quality);
+        const backfilled = opts.similarOnly
+            ? null
+            : this.#tryBackfilled(item, quality);
         if (backfilled) {
             return backfilled;
         }
         // 1. 有效解析插件：配了替代源（且它能解析）就换成它喂同一 item，否则本插件（parser-swap，对齐 legacy）
-        const parser = this.#plugins.pickSourcePlugin(item);
+        const parser = opts.similarOnly
+            ? null
+            : this.#plugins.pickSourcePlugin(item);
         if (parser) {
             const r = await this.#tryPluginSource(
                 parser,
@@ -373,16 +385,17 @@ export class SourceResolver {
                 return r;
             }
         }
-        // 2. MusicItem 自带内嵌音源 / 直链兜底（item.source[q] 上面已试过；这里是
-        //    qualities[q].url、item.url 这些导入/历史数据，优先级必须低于插件）
-        const embedded = this.#tryEmbedded(item, quality);
+        // similarOnly（本插件源已确认播不了后的重解析）不再问内嵌直链：只走相似歌兜底
+        const embedded = opts.similarOnly
+            ? null
+            : this.#tryEmbedded(item, quality);
         if (embedded) {
             return embedded;
         }
         // 3. 相似歌兜底：跨启用插件模糊搜索换一首能播的（仅播放 + 配置开启）
         if (
             opts.allowSimilarFallback &&
-            (this.#config.get('basic.tryChangeSourceWhenPlayFail') ?? false) &&
+            this.similarFallbackEnabled() &&
             Date.now() < deadline
         ) {
             const r = await this.#trySimilar(item, quality, deadline);
@@ -433,6 +446,7 @@ export class SourceResolver {
                         source,
                         streamType: detectStreamType(source.url),
                         quality: ms.quality ?? q,
+                        ...pickLoudness(ms),
                     },
                     maxAge:
                         ms.maxAge ??
@@ -503,6 +517,7 @@ export class SourceResolver {
                         source: embedSource,
                         streamType: detectStreamType(embedSource.url),
                         quality: embed.quality ?? q,
+                        ...pickLoudness(embed),
                     },
                     maxAge: embed.maxAge,
                 };
@@ -524,6 +539,7 @@ export class SourceResolver {
                         source: embedSource,
                         streamType: detectStreamType(embedSource.url),
                         quality: embed.quality ?? q,
+                        ...pickLoudness(embed),
                     },
                     maxAge: embed.maxAge,
                 };

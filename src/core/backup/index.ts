@@ -221,10 +221,11 @@ function backupFileName(at: Date): string {
  * 类型上排除两类，误加应当编译失败而不是靠 review 兜：
  * - `webdav.*`：凭据不入备份是协议红线
  * - `basic.downloadPath`：设备本地路径，换机后未必存在，恢复过去只会把下载指向一个不存在的目录
+ * - `cast.*`：记的是这台手机所在局域网里的设备
  */
 const SETTINGS_WHITELIST: readonly Exclude<
     ConfigKey,
-    `webdav.${string}` | 'basic.downloadPath'
+    `webdav.${string}` | 'basic.downloadPath' | `cast.${string}`
 >[] = [
     'basic.autoUpdatePlugin',
     'basic.notCheckPluginVersion',
@@ -258,7 +259,8 @@ const SETTINGS_WHITELIST: readonly Exclude<
     'floatingLyric.desktop.locked',
     'floatingLyric.statusBar.fontSize',
     'floatingLyric.statusBar.backgroundOpacity',
-    'audioEffect.eqEnabled',
+    'audioEffect.eq',
+    'audioEffect.effect',
 ];
 
 /** 缺省导出集 = 全部段 */

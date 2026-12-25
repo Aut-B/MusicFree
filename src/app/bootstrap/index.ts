@@ -5,6 +5,7 @@
 import { showToast } from '@/components/overlay';
 import { appWidget } from '@/core/appWidget';
 import { audioEffect } from '@/core/audioEffect';
+import { cast } from '@/core/cast';
 import { download, downloadFileNameOf } from '@/core/download';
 import { floatingLyric } from '@/core/floatingLyric';
 import { history } from '@/core/history';
@@ -36,6 +37,7 @@ import { Platform } from 'react-native';
 
 import { assembleContainer } from '../container';
 
+import { subscribeCastNotices } from './castNotices';
 import { syncCustomNotificationButtons } from './customNotificationButtons';
 import { activateDeepLinkHandling, captureDeepLinks } from './deepLinkHandler';
 import { installErrorHandlers } from './errorHandlers';
@@ -245,12 +247,11 @@ export async function bootstrap(): Promise<void> {
         // 队列修复失败不影响启动；播放失败时还有当场归族重试兜底
     }
     activateDeepLinkHandling();
-    try {
-        // 音效：EQ 需引擎 audioSessionId 就绪（player.setup 内建），故放其后；探测可用性 + 重放持久 EQ 配置
-        await audioEffect.setup();
-    } catch {
-        // 无 EQ / 原生缺失：可用性保持 false，入口自动隐藏
-    }
+    // 音效：原生音效链挂在播放引擎上（player.setup 内建），故放其后；迁移旧均衡器配置 + 把持久选择同步给原生
+    // 不 await：读回选择是同步的，包索引与引擎探测在后台完成，不拖后面的歌词等模块
+    audioEffect.setup().catch(() => {
+        // 原生缺失等意外：可用性置 false，入口自动隐藏
+    });
     // 歌词管理器：订阅切歌 / 进度；放 player.setup 后，好让 subscribeCurrentMusic 回放到已恢复的当前歌
     lyric.setup();
     try {
@@ -267,10 +268,14 @@ export async function bootstrap(): Promise<void> {
         }
     }
     // 车机与蓝牙：歌词放在歌词管理器之后（切歌时要晚于它清掉旧内容）；浏览树放在会话恢复之后，
-    // 首份快照即是恢复后的队列。均 Android-only，内部按平台守卫；两者互不牵连
+    // 首份快照即是恢复后的队列。投放只镜像原生状态，不依赖播放器。均 Android-only，内部按平台守卫；互不牵连
     for (const start of [
         () => sessionLyric.setup(),
         () => mediaLibrary.setup(),
+        () => {
+            cast.setup();
+            subscribeCastNotices();
+        },
     ]) {
         try {
             start();

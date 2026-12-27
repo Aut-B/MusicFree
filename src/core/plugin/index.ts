@@ -44,6 +44,12 @@ import type { MediaBase, MediaType, PluginDefinition } from '@/types';
 /** 待删清单保留期：编译失败的陌生文件超此时长才删（宽限自身 bug 修复发版的周期） */
 const QUARANTINE_RETENTION_MS = 20 * 24 * 60 * 60 * 1000;
 
+/** 固定名内置插件文件：只有它们会被 bootstrap 按版本号就地覆写，首启强制重建注册表只认这几个 */
+const BUILTIN_PLUGIN_FILES: ReadonlySet<string> = new Set([
+    'douyin-plugin.js',
+    'netease-plugin.js',
+]);
+
 /** 清理段延后时长：让首屏渲染先跑完再做磁盘整理 */
 const CLEANUP_DELAY_MS = 3000;
 
@@ -597,6 +603,77 @@ export class PluginManager implements IPluginManager, IPluginTransfer {
         } finally {
             this.#markReady();
             this.#watchAppVersionGate();
+        }
+    }
+
+    /**
+     * 内置插件首启保险（bootstrap 在 seedBuiltinPlugins 覆写固定名内置文件后调用）：
+     * 不等对账的 hash 比较 / 平台冲突判定，直接按文件内容重建该平台的注册表记录并同步 live 列表，
+     * 保证覆盖装后首次启动即拿到新版本快照（旧记录被引用 / 哈希名重复时常规刷新可能被挡住）。
+     * 只认固定名内置文件（排除 <sha256>.js / legacy 随机名），只重编译传入的那 1~2 个文件（6S 不做全量重编译）；
+     * 该平台已有更高版本记录（用户自己装的高版本插件）时跳过，不降级。
+     */
+    async refreshBuiltinPlugins(files: readonly string[]): Promise<void> {
+        for (const file of files) {
+            if (!BUILTIN_PLUGIN_FILES.has(file)) {
+                continue;
+            }
+            let source: string;
+            try {
+                source = await this.#store.read(file);
+            } catch {
+                continue;
+            }
+            let definition: PluginDefinition;
+            let supportedMethods: string[];
+            try {
+                ({ definition, supportedMethods } = compile(
+                    source,
+                    createSandboxEnv(() => ({})),
+                ));
+            } catch {
+                continue;
+            }
+            const platform = definition.platform;
+            if (!platform || isLocalPlatform(platform)) {
+                continue;
+            }
+            const registry = this.#meta.getAllMeta();
+            const existing = registry.get(platform);
+            // 不降级：该平台已有更高版本（用户自己装的高版本插件）→ 保留现状
+            if (existing && this.#isNewer(existing.version, definition.version)) {
+                continue;
+            }
+            const hash = CryptoJS.SHA256(source).toString();
+            const refreshed = this.#buildRecord(
+                file,
+                hash,
+                definition,
+                supportedMethods,
+                existing
+                    ? {
+                          srcUrl: existing.srcUrl,
+                          installUrl: existing.installUrl,
+                          declaredSrcUrl: existing.declaredSrcUrl,
+                          lastFetchedUrl: existing.lastFetchedUrl,
+                      }
+                    : sourceMetaOf(definition, undefined, undefined, false),
+            );
+            if (!this.#persistRecord(platform, refreshed)) {
+                continue;
+            }
+            registry.set(platform, refreshed);
+            const ignoreAppVersion =
+                this.#config.get('plugin.ignoreAppVersion') ?? false;
+            const versionMismatch =
+                !ignoreAppVersion &&
+                this.#appVersionMismatch(refreshed.appVersion);
+            const next = new Map(getPlugins());
+            next.set(
+                platform,
+                this.#createPlugin(platform, refreshed, versionMismatch),
+            );
+            setPlugins(next);
         }
     }
 

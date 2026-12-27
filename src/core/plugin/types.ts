@@ -199,6 +199,13 @@ export interface IPluginManager {
     /** 启动：读注册表（快）/ 升级首次迁移（一次性）；bootstrap await，不阻塞首屏渲染 */
     setup(): Promise<void>;
 
+    /**
+     * 内置插件首启保险：bootstrap 覆盖写固定名内置插件文件后调用。
+     * 只处理固定名内置文件（douyin-plugin.js / netease-plugin.js），按文件内容强制重建该平台注册表记录
+     * （不等 hash 比较 / 平台冲突判定）；平台已有更高版本记录时跳过，不降级。
+     */
+    refreshBuiltinPlugins(files: readonly string[]): Promise<void>;
+
     /** fileName：真实文件名（content:// 的末段未必是），按它判是不是订阅清单；缺省用 path 判 */
     installFromFile(
         path: string,

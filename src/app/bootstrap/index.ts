@@ -83,11 +83,15 @@ function isNewerVersion(a: number[], b: number[]): boolean {
 }
 
 /** 启动首步：由 index.js 调；同步装配 + 异步启动，不 await 于渲染 */
-/** 内置网易云插件：首次启动把 app 资产里的插件 JS 拷进 plugins/，随后 pluginManager.setup 会像普通插件加载（车机不挂 VPN 也能用）。 */
-async function seedBuiltinPlugins(): Promise<void> {
+/**
+ * 内置网易云插件：首次启动把 app 资产里的插件 JS 拷进 plugins/，随后 pluginManager.setup 会像普通插件加载（车机不挂 VPN 也能用）。
+ * 返回本次实际写入的固定名文件名（供 setup 后强制重建注册表快照：覆盖装首启即生效，不用手动重启）。
+ */
+async function seedBuiltinPlugins(): Promise<string[]> {
     if (Platform.OS !== 'android') {
-        return;
+        return [];
     }
+    const written: string[] = [];
     const dir = `${basePath}/plugins`;
     const dest = `${dir}/netease-plugin.js`;
     try {
@@ -98,6 +102,7 @@ async function seedBuiltinPlugins(): Promise<void> {
             // 用内联源码 writeFile 写入：不依赖 copyFileAssets（该 API 在部分 fs fork 上缺失/失败，
             // 曾导致真机插件列表里没有网易云）。写入后 pluginManager.setup 的 reconcile 会编译注册它。
             await writeFile(dest, NETEASE_PLUGIN_SOURCE, 'utf8');
+            written.push('netease-plugin.js');
         }
         const douyinDest = `${dir}/douyin-plugin.js`;
         // 内置抖音插件随包升级：老用户覆盖装后旧文件仍在，只在不存在时写会永远停在旧版本
@@ -122,10 +127,12 @@ async function seedBuiltinPlugins(): Promise<void> {
         }
         if (shouldWriteDouyin) {
             await writeFile(douyinDest, DOUYIN_PLUGIN_SOURCE, 'utf8');
+            written.push('douyin-plugin.js');
         }
     } catch {
         // 自装失败不阻断启动
     }
+    return written;
 }
 
 export async function bootstrap(): Promise<void> {
@@ -204,11 +211,23 @@ export async function bootstrap(): Promise<void> {
     } catch {
         // 隔离意外异常，不拖垮后续启动步骤
     }
-    await seedBuiltinPlugins();
+    const seededBuiltinFiles = await seedBuiltinPlugins();
     try {
         await pluginManager.setup();
     } catch {
         // setup 失败不挡启动：列表为空，用户可重试；下轮启动再对账
+    }
+    // 内置插件首启保险：按文件内容强制重建内置抖音插件的注册表快照，不等对账的 hash 比较 /
+    // 平台冲突判定（旧记录被引用或哈希名重复时常规刷新可能被挡住，实测原版线要重启一次才变 0.2.7）。
+    // 抖音插件固定名文件每次都重建（37KB，6S 上开销很小）；网易云只在本次新写入时重建（源码 200KB+，不每次编译）；
+    // 只碰固定名内置文件、该平台已有更高版本记录（用户自装高版本）时跳过，不降级。
+    const builtinToRefresh = Array.from(
+        new Set([...seededBuiltinFiles, 'douyin-plugin.js']),
+    );
+    try {
+        await pluginManager.refreshBuiltinPlugins(builtinToRefresh);
+    } catch {
+        // 重建失败不挡启动：常规对账路径仍在，下轮启动会再刷
     }
     // 每次启动都检查已导入歌单里的 kumone 原名（不再依赖「首启一次」标记——
     // 覆盖安装时标记位可能已经存在，导致 400902 的自动修根本没跑）。

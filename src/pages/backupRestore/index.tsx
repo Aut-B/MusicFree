@@ -29,6 +29,7 @@ import {
 } from './hooks/useParseBackupSource';
 import { useRestoreBackup } from './hooks/useRestoreBackup';
 import { pickTextFile } from '@/infra/documentPicker';
+import { isNetworkUnavailable } from '@/infra/network';
 import { importKumoneBackup, repairKumoneImportedPlatforms } from '@/core/playlist/importKumoneBackup';
 import { createClient } from 'webdav';
 import { backup, normalizeWebdavUrl } from '@/core/backup';
@@ -58,6 +59,23 @@ function domesticPluginUrl(srcUrl: string): string {
         return `https://gitee.com/maotoumao/MusicFreePlugins/raw/${m[1]}`;
     }
     return u;
+}
+
+/** 车机等无外网设备的离线兜底指引：WebDAV 走不通时告诉用户怎么用 JSON 搬运歌单 */
+const OFFLINE_GUIDE_TITLE = '当前设备没有外网，WebDAV 连不上';
+const OFFLINE_GUIDE_MESSAGE =
+    'WebDAV 需要联网才能同步。没有外网请走离线 JSON：\n' +
+    '1. 在有网的手机/电脑上打开 MusicFree → 备份与恢复 → 备份 → 选择「保存到下载」，得到 MusicFreeBackup_*.json；\n' +
+    '2. 用 U 盘或文件把这份 JSON 拷到车机；\n' +
+    '3. 车机打开 MusicFree → 备份与恢复 → 恢复备份 → 从文件恢复 → 选这份 JSON。\n' +
+    '（kumone 的 KumoneBackup.json 走「从 kumone 备份导入」）';
+
+/** 离线兜底提示：只在确认无网络时弹，给用户直接可照做的步骤 */
+async function showOfflineGuide(): Promise<void> {
+    await showAlertDialog({
+        title: OFFLINE_GUIDE_TITLE,
+        message: OFFLINE_GUIDE_MESSAGE,
+    });
 }
 
 /** 在线导入 kumone 备份后：备份里给了 srcUrl 的缺插件，走在线安装（逐个别，失败只记名） */
@@ -143,6 +161,12 @@ export default function BackupRestoreScreen() {
 
     /** 读出来先不写入，交面板复核；用户取消或读不成则原地不动 */
     const restoreFrom = async (source: RestoreSource) => {
+        if (source === 'webdav') {
+            if (await isNetworkUnavailable()) {
+                await showOfflineGuide();
+                return;
+            }
+        }
         if (source === 'webdav' && webdavHost === undefined) {
             if (!(await showWebdavConnectionPanel())) {
                 return;
@@ -249,6 +273,10 @@ export default function BackupRestoreScreen() {
 
 /** WebDAV 在线推送：直接把本地歌单/备份写到 WebDAV，不落本地文件 */
   const syncPush = async () => {
+    if (await isNetworkUnavailable()) {
+      await showOfflineGuide();
+      return;
+    }
     try {
       await backup.exportBackupToWebdav();
       showToast('已推送到 WebDAV（在线，无需下载）', { type: 'success' });
@@ -259,6 +287,10 @@ export default function BackupRestoreScreen() {
 
 /** 在线导入：连 WebDAV → 列远端目录 → 选 JSON → 在线读取 → 导入（不落本地文件） */
   const onlineImport = async () => {
+    if (await isNetworkUnavailable()) {
+      await showOfflineGuide();
+      return;
+    }
     if (!webdavUrlFull) {
       showToast('先在 WebDAV 连接里配置地址', { type: 'error' });
       return;
@@ -408,6 +440,43 @@ const pickSource = () => {
                         column ? [styles.content, column] : styles.content
                     }
                 >
+                    <Section title="离线迁移（车机无网络用）">
+                        <ListItem
+                            title={<Text>导出歌单 JSON 到下载</Text>}
+                            subtitle={
+                                <Text size="sm" color="textSecondary">
+                                    在有网设备上点这里，把歌单/插件导出成 JSON 存到系统下载目录
+                                </Text>
+                            }
+                            onPress={() => {
+                                exportTo({
+                                    destination: 'downloads',
+                                    selection: [
+                                        'musicSheets',
+                                        'starredPlaylists',
+                                        'plugins',
+                                        'mediaMeta',
+                                        'settings',
+                                    ],
+                                });
+                            }}
+                            busy={op === 'exporting'}
+                            accessibilityLabel="导出歌单 JSON 到下载"
+                        />
+                        <ListItem
+                            title={<Text>从文件导入 JSON</Text>}
+                            subtitle={
+                                <Text size="sm" color="textSecondary">
+                                    车机无网时：把有网设备导出的 MusicFreeBackup_*.json 拷到车机，点这里选文件恢复
+                                </Text>
+                            }
+                            onPress={() => {
+                                restoreFrom('file').catch(() => {});
+                            }}
+                            busy={op === 'reading' || op === 'restoring'}
+                            accessibilityLabel="从文件导入 JSON"
+                        />
+                    </Section>
                     <Section title={t('backupRestore.export.title')}>
                         <ListItem
                             title={

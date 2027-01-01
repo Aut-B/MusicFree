@@ -64,9 +64,14 @@ export function useParseBackupSource(): (
                 failure !== 'timedOut' && failure !== 'other'
                     ? t(`backupRestore.failure.${failure}`)
                     : t(`${copy}.message`);
+            // 无外网设备（车机）走 WebDAV 必失败：附上离线 JSON 兜底步骤，别让用户干瞪眼
+            const offlineHint =
+                failure === 'timedOut' || error instanceof TypeError
+                    ? '\n\n车机没有外网时请走离线 JSON：在有网设备上「备份与恢复 → 备份 → 保存到下载」，把 JSON 拷到车机后「恢复备份 → 从文件恢复」导入。'
+                    : '';
             await showAlertDialog({
                 title: t(`${copy}.title`),
-                message: `${base}\n原因：${detail}`,
+                message: `${base}\n原因：${detail}${offlineHint}`,
             });
         },
         [t],

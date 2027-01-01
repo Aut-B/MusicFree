@@ -112,8 +112,8 @@ static def versionCodeOf(String version) {
 }
 
 def appVersion = getVersion()
-// 版本号 1.0.3（按用户新要求改回 1.0.3）；versionCode 410005，便于覆盖装 410004 及更早的包
-def appVersionCode = 410005
+// 版本号 1.0.3（按用户新要求改回 1.0.3）；versionCode 410006（车机无外网离线 JSON 指引），便于覆盖装 410005 及更早的包
+def appVersionCode = 410006
 
 android {
     ndkVersion rootProject.ext.ndkVersion

@@ -28,6 +28,23 @@ export function onNetworkClassChange(
     return NetInfo.addEventListener(state => listener(classify(state.type)));
 }
 
+/**
+ * 当前是否处于完全无网络状态（车机无外网场景）
+ * 系统明确报告没连上或互联网不可达时返回 true；判不出来（null / 异常）一律按有网处理，
+ * 让请求按自身超时兜底，不因一次误判挡住本可成功的同步
+ */
+export async function isNetworkUnavailable(): Promise<boolean> {
+    try {
+        const state = await NetInfo.fetch();
+        return (
+            state.isConnected === false ||
+            state.isInternetReachable === false
+        );
+    } catch {
+        return false;
+    }
+}
+
 function classify(type: NetInfoStateType): NetworkClass {
     if (type === NetInfoStateType.cellular) return 'cellular';
     if (type === NetInfoStateType.unknown) return 'unknown';
